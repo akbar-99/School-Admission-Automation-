@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { selectInChunks } from "@/lib/supabase/in-chunks";
 import { config } from "@/lib/config";
 import { formatInZone, formatInZoneWithDay, toZonedInputValue, zonedTimeToUtcISO } from "@/lib/utils";
 import { needsAssessment } from "@/lib/assessment";
@@ -259,12 +260,11 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
   // directly to one teacher / gone (its time passed, nobody ever claimed
   // it, and the expiry cron removed it — see assessment-reminders cron).
   const creationLogSlotIds = creationLogs.flatMap((l) => l.details?.slot_ids ?? []);
-  const { data: creationLogSlotStatusData } = creationLogSlotIds.length
-    ? await admin
-        .from("assessment_slots")
-        .select("id, teacher_id, claimed_by_teacher, application_id")
-        .in("id", creationLogSlotIds)
-    : { data: [] };
+  // In chunks: a month's batches can hold hundreds of slots, more ids than
+  // fit in one request URL.
+  const creationLogSlotStatusData = await selectInChunks(creationLogSlotIds, (chunk) =>
+    admin.from("assessment_slots").select("id, teacher_id, claimed_by_teacher, application_id").in("id", chunk),
+  );
   const creationLogSlotStatusById = new Map(
     (creationLogSlotStatusData ?? []).map((s) => [
       s.id as string,

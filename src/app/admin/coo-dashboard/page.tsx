@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { selectInChunks } from "@/lib/supabase/in-chunks";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -308,11 +309,11 @@ async function TeacherDashboardData({ from, to }: { from?: string; to?: string }
   // Results have no date column of their own — scope them to exactly the
   // applications already pulled from the ranged slots query above.
   const applicationIds = slots.map((s) => s.application_id).filter((id): id is string => Boolean(id));
-  const { data: resultData } =
-    applicationIds.length > 0
-      ? await admin.from("assessment_results").select("application_id, teacher_id, outcome").in("application_id", applicationIds)
-      : { data: [] };
-  const results = (resultData ?? []) as unknown as TeacherResultRow[];
+  // In chunks: a long date range can cover hundreds of booked slots, more
+  // ids than fit in one request URL.
+  const results = (await selectInChunks(applicationIds, (chunk) =>
+    admin.from("assessment_results").select("application_id, teacher_id, outcome").in("application_id", chunk),
+  )) as unknown as TeacherResultRow[];
 
   const statsByTeacher = computeTeacherStatsByTeacher(slots, results);
 

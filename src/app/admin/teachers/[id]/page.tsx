@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requireRole } from "@/lib/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { selectInChunks } from "@/lib/supabase/in-chunks";
 import { formatDateTime } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,11 +57,10 @@ export default async function TeacherDetailPage({
   const slots = (slotData ?? []) as unknown as TeacherSlotRow[];
 
   const applicationIds = slots.map((s) => s.application_id).filter((v): v is string => Boolean(v));
-  const { data: resultData } =
-    applicationIds.length > 0
-      ? await admin.from("assessment_results").select("application_id, teacher_id, outcome").in("application_id", applicationIds)
-      : { data: [] };
-  const results = (resultData ?? []) as unknown as TeacherResultRow[];
+  // In chunks: up to 200 booked slots is more ids than fit in one request URL.
+  const results = (await selectInChunks(applicationIds, (chunk) =>
+    admin.from("assessment_results").select("application_id, teacher_id, outcome").in("application_id", chunk),
+  )) as unknown as TeacherResultRow[];
   const resultByApplication = new Map(results.map((r) => [r.application_id, r]));
 
   const stats = computeTeacherStatsByTeacher(slots, results).get(id)?.stats ?? EMPTY_TEACHER_STATS;

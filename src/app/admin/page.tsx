@@ -249,46 +249,38 @@ async function ApplicationsTableSection({
   // one worth a whole column.
   const creatorNameByAppId = new Map<string, string>();
   let nameLookupError: { message: string; tokenInvalid: boolean } | null = null;
-  if (filteredReportRows.length > 0) {
-    const admin = createSupabaseAdminClient();
-    const { data: appRows } = await admin
-      .from("applications")
-      .select("id, created_by, parent_id, external_contact_id")
-      .in(
-        "id",
-        filteredReportRows.map((r) => r.id),
-      );
+  const admin = createSupabaseAdminClient();
 
-    // Instagram DM leads that came in while Instagram wasn't saying who sent
-    // them still read "Instagram enquiry" — look the name up again (same as
-    // the marketing lists); once found it's saved and shown in place.
-    const placeholder = socialFallbackName("instagram");
-    const unnamedIds = new Set(
-      filteredReportRows.filter((r) => r.leadSource === "instagram" && r.parentName === placeholder).map((r) => r.id),
+  // Instagram DM leads that came in while Instagram wasn't saying who sent
+  // them still read "Instagram enquiry" — look the name up again (same as
+  // the marketing lists); once found it's saved and shown in place.
+  const placeholder = socialFallbackName("instagram");
+  const unnamed = filteredReportRows.filter(
+    (r) => r.leadSource === "instagram" && r.parentName === placeholder && r.externalContactId,
+  );
+  if (unnamed.length > 0) {
+    const { names, error } = await retryPlaceholderInstagramNames(
+      unnamed.map((r) => ({ applicationId: r.id, parentId: r.parentId, igsid: r.externalContactId! })),
     );
-    const unnamed = (appRows ?? []).filter((a) => unnamedIds.has(a.id) && a.external_contact_id);
-    if (unnamed.length > 0) {
-      const { names, error } = await retryPlaceholderInstagramNames(
-        unnamed.map((a) => ({ applicationId: a.id, parentId: a.parent_id, igsid: a.external_contact_id! })),
-      );
-      nameLookupError = error;
-      for (const r of filteredReportRows) {
-        const found = names.get(r.id);
-        if (found) r.parentName = found;
-      }
+    nameLookupError = error;
+    for (const r of filteredReportRows) {
+      const found = names.get(r.id);
+      if (found) r.parentName = found;
     }
-    const creatorIds = Array.from(
-      new Set((appRows ?? []).map((a) => a.created_by).filter((id): id is string => Boolean(id))),
-    );
-    if (creatorIds.length > 0) {
-      const { data: creators } = await admin.from("users").select("id, full_name, email").in("id", creatorIds);
-      const nameById = new Map((creators ?? []).map((c) => [c.id, c.full_name ?? c.email]));
-      for (const a of appRows ?? []) {
-        if (a.created_by) {
-          const name = nameById.get(a.created_by);
-          if (name) creatorNameByAppId.set(a.id, name);
-        }
-      }
+  }
+
+  // Creator ids come with each report row — never send the whole list of
+  // application ids back in a second query: past ~200 ids the URL is too
+  // long and the server refuses it, which used to blank this column.
+  const creatorIds = Array.from(
+    new Set(filteredReportRows.map((r) => r.createdBy).filter((id): id is string => Boolean(id))),
+  );
+  if (creatorIds.length > 0) {
+    const { data: creators } = await admin.from("users").select("id, full_name, email").in("id", creatorIds);
+    const nameById = new Map((creators ?? []).map((c) => [c.id, c.full_name ?? c.email]));
+    for (const r of filteredReportRows) {
+      const name = r.createdBy ? nameById.get(r.createdBy) : undefined;
+      if (name) creatorNameByAppId.set(r.id, name);
     }
   }
 
