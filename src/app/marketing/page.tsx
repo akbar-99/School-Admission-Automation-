@@ -18,6 +18,7 @@ import { config } from "@/lib/config";
 import { SCORE_QUESTIONS, TEMPERATURE_LABEL, type Temperature } from "@/lib/lead-scoring";
 import { getClassOptions } from "@/lib/classes";
 import { LiveSearchField } from "@/components/marketing/live-search-field";
+import { InstagramNameWarning } from "@/components/marketing/instagram-name-warning";
 import { describeFilters, parseAdmissionsFilters } from "@/lib/admissions-report";
 import { StatusBadge } from "@/components/status-badge";
 import { WithdrawalBadge } from "@/components/withdrawal-badge";
@@ -380,24 +381,6 @@ async function fillInstagramPlaceholderNames(
     if (found && r.parents) r.parents.full_name = found;
   }
   return error;
-}
-
-function InstagramNameWarning({ error }: { error: { message: string; tokenInvalid: boolean } | null }) {
-  if (!error) return null;
-  return (
-    <Alert variant="warning" className="mb-4">
-      {error.tokenInvalid ? (
-        <>
-          Some Instagram enquiries show as &quot;Instagram enquiry&quot; because the Instagram connection has expired,
-          so Instagram won&apos;t say who sent them. Ask an admin to renew the Instagram access token
-          (INSTAGRAM_TOKEN). The real names will appear by themselves once it&apos;s renewed. Until then, replies sent
-          from this app to Instagram won&apos;t go through.
-        </>
-      ) : (
-        <>Couldn&apos;t get the sender&apos;s name from Instagram: {error.message}</>
-      )}
-    </Alert>
-  );
 }
 
 async function UnclaimedLeadsSection() {

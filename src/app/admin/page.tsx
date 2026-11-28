@@ -15,6 +15,8 @@ import { StatusBadge } from "@/components/status-badge";
 import { AdmissionsCharts } from "@/components/admin/admissions-charts";
 import { SlotRequestAlert } from "@/components/admin/slot-request-alert";
 import { LiveSearchField } from "@/components/marketing/live-search-field";
+import { InstagramNameWarning } from "@/components/marketing/instagram-name-warning";
+import { retryPlaceholderInstagramNames, socialFallbackName } from "@/lib/workflow";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
@@ -246,15 +248,35 @@ async function ApplicationsTableSection({
   // column, since it's supporting info for that same field, not a primary
   // one worth a whole column.
   const creatorNameByAppId = new Map<string, string>();
+  let nameLookupError: { message: string; tokenInvalid: boolean } | null = null;
   if (filteredReportRows.length > 0) {
     const admin = createSupabaseAdminClient();
     const { data: appRows } = await admin
       .from("applications")
-      .select("id, created_by")
+      .select("id, created_by, parent_id, external_contact_id")
       .in(
         "id",
         filteredReportRows.map((r) => r.id),
       );
+
+    // Instagram DM leads that came in while Instagram wasn't saying who sent
+    // them still read "Instagram enquiry" — look the name up again (same as
+    // the marketing lists); once found it's saved and shown in place.
+    const placeholder = socialFallbackName("instagram");
+    const unnamedIds = new Set(
+      filteredReportRows.filter((r) => r.leadSource === "instagram" && r.parentName === placeholder).map((r) => r.id),
+    );
+    const unnamed = (appRows ?? []).filter((a) => unnamedIds.has(a.id) && a.external_contact_id);
+    if (unnamed.length > 0) {
+      const { names, error } = await retryPlaceholderInstagramNames(
+        unnamed.map((a) => ({ applicationId: a.id, parentId: a.parent_id, igsid: a.external_contact_id! })),
+      );
+      nameLookupError = error;
+      for (const r of filteredReportRows) {
+        const found = names.get(r.id);
+        if (found) r.parentName = found;
+      }
+    }
     const creatorIds = Array.from(
       new Set((appRows ?? []).map((a) => a.created_by).filter((id): id is string => Boolean(id))),
     );
@@ -301,6 +323,7 @@ async function ApplicationsTableSection({
         </CardDescription>
       </CardHeader>
       <CardContent>
+        <InstagramNameWarning error={nameLookupError} />
         <div className="mb-4 flex flex-wrap gap-2 border-b border-border pb-4">
           <Link
             href="/admin#applications"
