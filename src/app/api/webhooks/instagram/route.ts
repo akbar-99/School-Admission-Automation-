@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { config } from "@/lib/config";
 import { handleInboundInstagramMessage, recordInstagramEcho } from "@/lib/workflow";
+import { fetchInstagramProfile } from "@/lib/instagram";
 
 // Instagram DM enquiries, captured as unclaimed leads for any marketing team
 // member to pick up (see handleInboundInstagramMessage in workflow.ts). This
@@ -99,28 +100,14 @@ export async function POST(request: Request) {
       event.message.text?.trim() ||
       (attachment ? attachmentFallbackText(attachment.type) : hasAttachment ? "Requested an appointment via Instagram" : null);
 
-    const profile = await fetchInstagramProfile(igsid);
+    const lookup = await fetchInstagramProfile(igsid);
+    const profile = lookup.ok ? { name: lookup.name, username: lookup.username } : { name: null, username: null };
     await handleInboundInstagramMessage(igsid, profile, messageText, attachment);
   }
 
   // Meta requires 200 within a few seconds regardless of outcome, or it
   // retries with backoff and can eventually pause the subscription.
   return NextResponse.json({ ok: true });
-}
-
-async function fetchInstagramProfile(igsid: string): Promise<{ name: string | null; username: string | null }> {
-  if (!config.notifications.instagramToken) return { name: null, username: null };
-  try {
-    const res = await fetch(
-      `https://graph.instagram.com/v20.0/${igsid}?fields=name,username&access_token=${encodeURIComponent(config.notifications.instagramToken)}`,
-    );
-    if (!res.ok) return { name: null, username: null };
-    const json = (await res.json()) as { name?: string; username?: string };
-    return { name: json.name ?? null, username: json.username ?? null };
-  } catch (err) {
-    console.error("[webhooks/instagram] profile lookup failed", err);
-    return { name: null, username: null };
-  }
 }
 
 // At least one real letter or digit, in any script — excludes emoji-only,

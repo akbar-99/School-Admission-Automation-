@@ -18,6 +18,7 @@ import {
 import { appendEnrollmentRow, relabelSectionTab, removeEnrollmentRow, sanitizeTabName } from "@/lib/google-sheets";
 import { needsAssessment } from "@/lib/assessment";
 import { fetchSchoolLogo } from "@/lib/school-logo";
+import { fetchInstagramProfile } from "@/lib/instagram";
 import {
   outcomeLabel,
   leadSourceLabel,
@@ -236,6 +237,64 @@ const SOCIAL_MESSAGES_TABLE: Record<SocialPlatform, "instagram_messages" | "face
   facebook: "facebook_messages",
 };
 
+// The placeholder name a DM lead gets when the platform wouldn't say who sent
+// it (e.g. while the access token was expired). Only this exact placeholder
+// is ever overwritten by a later lookup — never a name a rep typed in.
+export function socialFallbackName(platform: SocialPlatform): string {
+  return `${leadSourceLabel(platform)} enquiry`;
+}
+
+// Swap the placeholder name (and the missing @username) for the real ones
+// now that the platform has told us who it is. Both updates are conditional,
+// so a name or source detail someone already edited is left alone.
+async function fillPlaceholderSocialName(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  platform: SocialPlatform,
+  lead: { applicationId: string; parentId: string },
+  profile: { name?: string | null; username?: string | null },
+): Promise<string | null> {
+  const name = profile.name?.trim() || profile.username?.trim() || null;
+  if (!name) return null;
+  const { data: renamed } = await admin
+    .from("parents")
+    .update({ full_name: name })
+    .eq("id", lead.parentId)
+    .eq("full_name", socialFallbackName(platform))
+    .select("id");
+  if (profile.username?.trim()) {
+    await admin
+      .from("applications")
+      .update({ lead_source_other: `@${profile.username.trim()}` })
+      .eq("id", lead.applicationId)
+      .is("lead_source_other", null);
+  }
+  return renamed && renamed.length > 0 ? name : null;
+}
+
+// Retries the Instagram name lookup for enquiries that arrived while it was
+// failing and still show "Instagram enquiry". Returns the names found, keyed
+// by application id, plus Instagram's error if it refused (tokenInvalid
+// means INSTAGRAM_TOKEN needs renewing).
+export async function retryPlaceholderInstagramNames(
+  leads: { applicationId: string; parentId: string; igsid: string }[],
+): Promise<{ names: Map<string, string>; error: { message: string; tokenInvalid: boolean } | null }> {
+  const admin = createSupabaseAdminClient();
+  const names = new Map<string, string>();
+  let error: { message: string; tokenInvalid: boolean } | null = null;
+  await Promise.all(
+    leads.slice(0, 10).map(async (lead) => {
+      const lookup = await fetchInstagramProfile(lead.igsid);
+      if (!lookup.ok) {
+        if (!error || lookup.tokenInvalid) error = { message: lookup.error, tokenInvalid: lookup.tokenInvalid };
+        return;
+      }
+      const name = await fillPlaceholderSocialName(admin, "instagram", lead, lookup);
+      if (name) names.set(lead.applicationId, name);
+    }),
+  );
+  return { names, error };
+}
+
 // Shared by handleInboundInstagramMessage/handleInboundFacebookMessage below
 // — same lead-creation/existing-sender/dismissed-revival logic either way,
 // parameterized only on which messages table to write to and which
@@ -264,6 +323,8 @@ async function handleInboundSocialMessage(
     .eq("external_contact_id", contactId)
     .maybeSingle();
   if (existing) {
+    // Came in while the name lookup was failing — fill the name in now.
+    await fillPlaceholderSocialName(admin, platform, { applicationId: existing.id, parentId: existing.parent_id }, profile);
     await admin.from(messagesTable).insert({
       application_id: existing.id,
       direction: "inbound",
@@ -301,7 +362,7 @@ async function handleInboundSocialMessage(
     return;
   }
 
-  const displayName = profile.name?.trim() || profile.username?.trim() || `${leadSourceLabel(platform)} enquiry`;
+  const displayName = profile.name?.trim() || profile.username?.trim() || socialFallbackName(platform);
   const { data: parent, error: pErr } = await admin
     .from("parents")
     .insert({ full_name: displayName, phone: null, email: null })

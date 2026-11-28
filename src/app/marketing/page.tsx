@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { retryPlaceholderInstagramNames, socialFallbackName } from "@/lib/workflow";
 import { requireRole } from "@/lib/auth";
 import { applyUrl } from "@/lib/parent";
 import { formatDateTime, cn, whatsappLink } from "@/lib/utils";
@@ -39,6 +40,7 @@ import { STATUS_LABEL, leadSourceLabel, type AppStatus, type WithdrawalType } fr
 
 interface Row {
   id: string;
+  parent_id: string;
   status: AppStatus;
   category: string | null;
   grade_applying: string | null;
@@ -67,6 +69,8 @@ interface Row {
 
 interface UnclaimedRow {
   id: string;
+  parent_id: string;
+  external_contact_id: string | null;
   lead_source: string | null;
   lead_source_other: string | null;
   lead_message: string | null;
@@ -351,16 +355,63 @@ async function FollowUpAlertsSection() {
   return <LeadFollowUpAlerts staffId={profile.id} initialAlerts={initialAlerts} />;
 }
 
+// DM leads that came in while Instagram wasn't saying who sent them
+// (typically an expired INSTAGRAM_TOKEN) still say "Instagram enquiry". Ask
+// again; once the token works, the real name is saved and shown in place.
+// Returns Instagram's error if it refused, for InstagramNameWarning.
+async function fillInstagramPlaceholderNames(
+  rows: {
+    id: string;
+    parent_id: string;
+    lead_source: string | null;
+    external_contact_id: string | null;
+    parents: { full_name: string } | null;
+  }[],
+) {
+  const unnamed = rows.filter(
+    (r) => r.lead_source === "instagram" && r.external_contact_id && r.parents?.full_name === socialFallbackName("instagram"),
+  );
+  if (unnamed.length === 0) return null;
+  const { names, error } = await retryPlaceholderInstagramNames(
+    unnamed.map((r) => ({ applicationId: r.id, parentId: r.parent_id, igsid: r.external_contact_id! })),
+  );
+  for (const r of rows) {
+    const found = names.get(r.id);
+    if (found && r.parents) r.parents.full_name = found;
+  }
+  return error;
+}
+
+function InstagramNameWarning({ error }: { error: { message: string; tokenInvalid: boolean } | null }) {
+  if (!error) return null;
+  return (
+    <Alert variant="warning" className="mb-4">
+      {error.tokenInvalid ? (
+        <>
+          Some Instagram enquiries show as &quot;Instagram enquiry&quot; because the Instagram connection has expired,
+          so Instagram won&apos;t say who sent them. Ask an admin to renew the Instagram access token
+          (INSTAGRAM_TOKEN). The real names will appear by themselves once it&apos;s renewed. Until then, replies sent
+          from this app to Instagram won&apos;t go through.
+        </>
+      ) : (
+        <>Couldn&apos;t get the sender&apos;s name from Instagram: {error.message}</>
+      )}
+    </Alert>
+  );
+}
+
 async function UnclaimedLeadsSection() {
   const admin = createSupabaseAdminClient();
   const { data } = await admin
     .from("applications")
-    .select("id, lead_source, lead_source_other, lead_message, created_at, parents(full_name)")
+    .select("id, parent_id, external_contact_id, lead_source, lead_source_other, lead_message, created_at, parents(full_name)")
     .is("created_by", null)
     .is("dismissed_at", null)
     .order("created_at", { ascending: true });
   const rows = (data ?? []) as unknown as UnclaimedRow[];
   if (rows.length === 0) return null;
+
+  const nameLookupError = await fillInstagramPlaceholderNames(rows);
 
   // Staff replies typed straight into the native app (Instagram or
   // Facebook) arrive as outbound messages with no sender in this app —
@@ -396,6 +447,7 @@ async function UnclaimedLeadsSection() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
+        <InstagramNameWarning error={nameLookupError} />
         {rows.map((r) => (
           <div
             key={r.id}
@@ -504,7 +556,7 @@ async function LeadsTableSection({
   let query = admin
     .from("applications")
     .select(
-      "id, status, category, grade_applying, preferred_curriculum, section_id, lead_student_name, lead_source, lead_source_other, external_contact_id, access_token, created_at, withdrawn_at, withdrawal_type, withdrawal_reason, marketing_remarks, lead_score_answers, lead_score_points, lead_temperature, lead_temperature_override, next_follow_up_at, next_follow_up_completed_at, payments(status, refunded_at, refund_reason), parents(full_name, phone, email), students(full_name)",
+      "id, parent_id, status, category, grade_applying, preferred_curriculum, section_id, lead_student_name, lead_source, lead_source_other, external_contact_id, access_token, created_at, withdrawn_at, withdrawal_type, withdrawal_reason, marketing_remarks, lead_score_answers, lead_score_points, lead_temperature, lead_temperature_override, next_follow_up_at, next_follow_up_completed_at, payments(status, refunded_at, refund_reason), parents(full_name, phone, email), students(full_name)",
     )
     .order("created_at", { ascending: false })
     .limit(100);
@@ -515,6 +567,8 @@ async function LeadsTableSection({
 
   const { data } = await query;
   const fetchedRows = (data ?? []) as unknown as Row[];
+  // Before the search below, so searching by the real name finds it.
+  const nameLookupError = await fillInstagramPlaceholderNames(fetchedRows);
 
   // Free-text search across parent name, student name and phone — applied
   // in-memory since the fetch above is already capped at 100 rows and
@@ -638,6 +692,7 @@ async function LeadsTableSection({
         </CardTitle>
       </CardHeader>
       <CardContent>
+        <InstagramNameWarning error={nameLookupError} />
         <div className="mb-4 flex flex-wrap gap-2">
           <Link
             href={tabHref(false)}

@@ -53,3 +53,41 @@ async function attemptSend(
     return { ok: false, error: err instanceof Error ? err.message : "Instagram send failed" };
   }
 }
+
+export type InstagramProfileLookup =
+  | { ok: true; name: string | null; username: string | null }
+  // tokenInvalid: Meta rejected the access token itself (OAuth error 190) —
+  // almost always INSTAGRAM_TOKEN reaching its 60-day expiry. Every lookup
+  // and every reply sent from this app fails until it's renewed.
+  | { ok: false; error: string; tokenInvalid: boolean };
+
+// Looks up an Instagram sender's display name and @username. Never throws.
+// A failure is logged with Meta's own reason (never the token) — it used to
+// fail silently, which hid an expired token behind "Instagram enquiry".
+export async function fetchInstagramProfile(igsid: string): Promise<InstagramProfileLookup> {
+  if (!config.notifications.instagramToken) {
+    return { ok: false, error: "INSTAGRAM_TOKEN is not set", tokenInvalid: true };
+  }
+  try {
+    const res = await fetch(
+      `https://graph.instagram.com/v20.0/${encodeURIComponent(igsid)}?fields=name,username&access_token=${encodeURIComponent(config.notifications.instagramToken)}`,
+      // The webhook must answer Meta within a few seconds, and the enquiry
+      // list waits on this too — never let a slow lookup hold either up.
+      { signal: AbortSignal.timeout(5000) },
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      name?: string;
+      username?: string;
+      error?: { message?: string; code?: number };
+    };
+    if (!res.ok || json.error) {
+      const error = json.error?.message ?? `HTTP ${res.status}`;
+      console.error(`[instagram] profile lookup failed (${res.status}): ${error}`);
+      return { ok: false, error, tokenInvalid: json.error?.code === 190 };
+    }
+    return { ok: true, name: json.name?.trim() || null, username: json.username?.trim() || null };
+  } catch (err) {
+    console.error("[instagram] profile lookup failed", err);
+    return { ok: false, error: err instanceof Error ? err.message : "network error", tokenInvalid: false };
+  }
+}
