@@ -1,42 +1,20 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import Form from "next/form";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileDown } from "lucide-react";
 import { getSessionUser } from "@/lib/auth";
-import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { config } from "@/lib/config";
-import { cn, formatDate, formatInZone, zonedYMD } from "@/lib/utils";
-import {
-  HISTORY_PERIODS,
-  inPeriod,
-  parsePeriod,
-  periodRange,
-  type HistoryPeriod,
-  type PeriodRange,
-} from "@/lib/history-period";
+import { cn, formatDate, formatInZone } from "@/lib/utils";
+import { HISTORY_PERIODS, type HistoryPeriod, type PeriodRange } from "@/lib/history-period";
+import { loadTeacherHistory, studentNameOf } from "@/lib/teacher-history";
 import { AssessmentOutcomeChart } from "@/components/teacher/assessment-outcome-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { outcomeLabel, type SubjectResult } from "@/lib/types";
+import { outcomeLabel } from "@/lib/types";
 
 type HistorySearchParams = Promise<{ period?: string; date?: string }>;
-
-interface ResultRow {
-  id: string;
-  outcome: "PASS" | "FAIL";
-  remarks: string | null;
-  subjects: SubjectResult[] | null;
-  created_at: string;
-  assessment_slots: { starts_at: string } | null;
-  applications: {
-    grade_applying: string | null;
-    lead_student_name: string | null;
-    students: { full_name: string; dob: string | null } | null;
-    parents: { full_name: string; phone: string; email: string | null } | null;
-  } | null;
-}
 
 export default async function TeacherHistoryPage({ searchParams }: { searchParams: HistorySearchParams }) {
   return (
@@ -74,17 +52,12 @@ function HistoryBodySkeleton() {
   );
 }
 
-function ymdString(date: Date, timeZone: string): string {
-  const { y, m, d } = zonedYMD(date, timeZone);
-  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-}
-
-function historyHref(period: HistoryPeriod, date?: string): string {
+function historyHref(period: HistoryPeriod, date?: string, base = "/teacher/history"): string {
   const params = new URLSearchParams();
   if (period !== "all") params.set("period", period);
   if (period !== "all" && date) params.set("date", date);
   const qs = params.toString();
-  return `/teacher/history${qs ? `?${qs}` : ""}`;
+  return `${base}${qs ? `?${qs}` : ""}`;
 }
 
 const PERIOD_WORD: Record<Exclude<HistoryPeriod, "all">, { unit: string; current: string }> = {
@@ -163,31 +136,10 @@ function HistoryFilter({ period, range, today }: { period: HistoryPeriod; range:
 async function HistoryBody({ searchParams }: { searchParams: HistorySearchParams }) {
   const session = await getSessionUser();
   const teacherId = session!.profile!.id;
-  const admin = createSupabaseAdminClient();
   const schoolTz = config.school.timezone;
   const schoolLabel = config.school.timezoneLabel;
 
-  const sp = await searchParams;
-  const period = parsePeriod(sp.period);
-  const today = ymdString(new Date(), schoolTz);
-  const range = periodRange(period, sp.date, today);
-
-  // The authoritative record of every assessment this teacher has conducted
-  // — not inferred from the applicant's current downstream status, which can
-  // move for reasons unrelated to the assessment result.
-  const { data } = await admin
-    .from("assessment_results")
-    .select(
-      "id, outcome, remarks, subjects, created_at, assessment_slots(starts_at), applications(grade_applying, lead_student_name, students(full_name, dob), parents(full_name, phone, email))",
-    )
-    .eq("teacher_id", teacherId)
-    .order("created_at", { ascending: false });
-  const allResults = (data ?? []) as unknown as ResultRow[];
-  // Filtered by the day the assessment took place (school time), falling
-  // back to when the result was recorded if its slot is no longer linked.
-  const results = allResults.filter((r) =>
-    inPeriod(ymdString(new Date(r.assessment_slots?.starts_at ?? r.created_at), schoolTz), range),
-  );
+  const { period, range, today, results } = await loadTeacherHistory(teacherId, await searchParams);
 
   const passCount = results.filter((r) => r.outcome === "PASS").length;
   const failCount = results.filter((r) => r.outcome === "FAIL").length;
@@ -208,8 +160,20 @@ async function HistoryBody({ searchParams }: { searchParams: HistorySearchParams
 
       <Card>
         <CardHeader>
-          <CardTitle>Conducted assessments ({results.length})</CardTitle>
-          <CardDescription>{range ? `${range.label} · most recent first.` : "Most recent first."}</CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1.5">
+              <CardTitle>Conducted assessments ({results.length})</CardTitle>
+              <CardDescription>{range ? `${range.label} · most recent first.` : "Most recent first."}</CardDescription>
+            </div>
+            {/* A plain link, not <Link>: it's a file download, not a page. */}
+            <a
+              href={historyHref(period, range?.anchor, "/api/teacher/history/pdf")}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <FileDown className="size-4" />
+              Download PDF
+            </a>
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           {results.length === 0 ? (
@@ -222,7 +186,7 @@ async function HistoryBody({ searchParams }: { searchParams: HistorySearchParams
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="text-base font-semibold">
-                      {r.applications?.students?.full_name ?? r.applications?.lead_student_name ?? "Applicant"}
+                      {studentNameOf(r)}
                     </div>
                     <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                       <span>Grade {r.applications?.grade_applying ?? "—"}</span>
