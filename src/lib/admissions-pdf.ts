@@ -3,6 +3,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { STATUS_LABEL } from "@/lib/types";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
+import { pdfSafeText } from "@/lib/pdf-text";
 
 // Brand palette (matches result-pdf.ts / the web theme).
 const TEAL = rgb(0x1b / 255, 0x7e / 255, 0x9a / 255);
@@ -53,7 +54,7 @@ export async function generateAdmissionsReportPdf(input: AdmissionsReportPdfInpu
     size: number,
     f: PDFFont = font,
     color = INK,
-  ) => p.drawText(s ?? "", { x, y: yy, size, font: f, color });
+  ) => p.drawText(pdfSafeText(s, f, ""), { x, y: yy, size, font: f, color });
 
   // ---- Header: logo + school + contact ----
   if (input.logo) {
@@ -156,7 +157,9 @@ export async function generateAdmissionsReportPdf(input: AdmissionsReportPdfInpu
       }
     };
     for (const c of cols) {
-      let v = cellText(c.key);
+      // Emoji / non-Latin letters (e.g. an Instagram display name) would
+      // crash the built-in font — see pdf-text.ts.
+      let v = pdfSafeText(cellText(c.key), font);
       // Truncate to fit the column rather than wrap — keeps rows single-line.
       while (font.widthOfTextAtSize(v, 9) > c.w - 10 && v.length > 1) {
         v = v.slice(0, -2) + "…";

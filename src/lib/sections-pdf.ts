@@ -2,6 +2,7 @@ import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { STATUS_LABEL } from "@/lib/types";
 import type { SectionReportRow } from "@/lib/sections-report";
+import { pdfSafeText } from "@/lib/pdf-text";
 
 // Brand palette (matches admissions-pdf.ts / the web theme).
 const TEAL = rgb(0x1b / 255, 0x7e / 255, 0x9a / 255);
@@ -58,7 +59,7 @@ export async function generateSectionsReportPdf(input: SectionsReportPdfInput): 
   let y = H - M;
 
   const text = (s: string, x: number, yy: number, size: number, f: PDFFont = font, color = INK) =>
-    page.drawText(s ?? "", { x, y: yy, size, font: f, color });
+    page.drawText(pdfSafeText(s, f, ""), { x, y: yy, size, font: f, color });
 
   const centeredText = (s: string, cx: number, yy: number, size: number, f: PDFFont, color = INK) =>
     text(s, cx - f.widthOfTextAtSize(s, size) / 2, yy, size, f, color);
@@ -208,7 +209,7 @@ export async function generateSectionsReportPdf(input: SectionsReportPdfInput): 
       colX = M + CARD_PAD;
       const rowTextY = y - 13;
       for (const c of STUDENT_COLS) {
-        let v = cells[c.key];
+        let v = pdfSafeText(cells[c.key], font);
         while (font.widthOfTextAtSize(v, 9) > c.w - 12 && v.length > 1) {
           v = v.slice(0, -2) + "…";
         }
