@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { FileDown, FileSpreadsheet } from "lucide-react";
+import { FileDown, FileSpreadsheet, FolderArchive } from "lucide-react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isNextYearAdmission } from "@/lib/broadway";
 import { adjustCapacity, createSection, updateSection, deleteSection, retrySectionBroadwaySync } from "../actions";
@@ -34,7 +34,7 @@ export default async function SectionsPage({
             sent to Broadway.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <a
             href="/api/admin/export/sections/pdf"
             className={buttonVariants({ variant: "outline", size: "sm" })}
@@ -48,6 +48,14 @@ export default async function SectionsPage({
           >
             <FileSpreadsheet className="size-4" />
             Export Excel
+          </a>
+          <a
+            href="/api/admin/export/enrolled-students"
+            title="ZIP: every enrolled student's full details (Excel) plus their passport, birth certificate and photo, in a folder per class"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            <FolderArchive className="size-4" />
+            Students + documents
           </a>
         </div>
       </div>
