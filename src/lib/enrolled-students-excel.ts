@@ -18,6 +18,7 @@ export interface EnrolledStudentsExcelInput {
   logo: Uint8Array | null;
   generatedAt: string; // already formatted
   today: string; // "YYYY-MM-DD" in the school's time zone, for ages
+  timeZone: string; // the school's, for the enrolment date
   students: PlannedStudent<EnrolledStudentRow>[];
   // Paths (as in PlannedDocument.path) that couldn't be downloaded, so
   // aren't in the ZIP.
@@ -59,6 +60,7 @@ export async function generateEnrolledStudentsExcel(input: EnrolledStudentsExcel
     { key: "curriculum", header: "Curriculum", width: 12 },
     { key: "timing", header: "Class timing", width: 20 },
     { key: "broadway", header: "Broadway class", width: 24 },
+    { key: "enrolled", header: "Enrolled on", width: 14 },
     { key: "dob", header: "Date of birth", width: 14 },
     { key: "age", header: "Age", width: 6 },
     { key: "gender", header: "Gender", width: 9 },
@@ -74,6 +76,8 @@ export async function generateEnrolledStudentsExcel(input: EnrolledStudentsExcel
     { key: "country", header: "Country of residence", width: 18 },
     { key: "current", header: "Current address", width: 38, wrap: true },
     { key: "permanent", header: "Permanent address", width: 38, wrap: true },
+    { key: "record", header: "Admission record", width: 26 },
+    { key: "agreementDoc", header: "Admission agreement", width: 28 },
     ...STANDARD_DOCUMENTS.map((d) => ({ key: `doc:${d.category}`, header: d.label, width: 24 })),
     ...(hasOtherDocs ? [{ key: "otherDocs", header: "Other documents", width: 28, wrap: true }] : []),
     { key: "folder", header: "Folder in this download", width: 40 },
@@ -103,7 +107,8 @@ export async function generateEnrolledStudentsExcel(input: EnrolledStudentsExcel
 
   const count = input.students.length;
   const classes = new Set(input.students.map((s) => s.classFolder)).size;
-  const documents = input.students.reduce((n, s) => n + s.documents.length, 0) - input.missing.size;
+  const documents =
+    input.students.reduce((n, s) => n + s.documents.length + 2, 0) - input.missing.size; // +2: record, agreement
   sheet.mergeCells(`A5:${lastCol}5`);
   sheet.getCell("A5").value =
     `Generated: ${input.generatedAt}   ·   ${count} student${count === 1 ? "" : "s"} in ${classes} class${classes === 1 ? "" : "es"}   ·   ` +
@@ -123,6 +128,12 @@ export async function generateEnrolledStudentsExcel(input: EnrolledStudentsExcel
   sheet.autoFilter = { from: { row: HEADER_ROW, column: 1 }, to: { row: HEADER_ROW, column: columns.length } };
 
   // ---- One row per student ----
+  const enrolledDate = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: input.timeZone,
+  });
   input.students.forEach((planned, i) => {
     const r = planned.row;
     const age = ageOn(r.dob, input.today);
@@ -136,6 +147,7 @@ export async function generateEnrolledStudentsExcel(input: EnrolledStudentsExcel
       curriculum: r.curriculum ?? "—",
       timing: r.classTiming ?? "—",
       broadway: r.broadwayClass ?? "—",
+      enrolled: r.enrolledAt ? enrolledDate.format(new Date(r.enrolledAt)) : "—",
       dob: r.dob ? DATE_FORMAT.format(new Date(`${r.dob.slice(0, 10)}T00:00:00Z`)) : "—",
       age: age ?? "—",
       gender: r.gender ? r.gender[0].toUpperCase() + r.gender.slice(1) : "—",
@@ -173,6 +185,10 @@ export async function generateEnrolledStudentsExcel(input: EnrolledStudentsExcel
       cell.font = { color: { argb: color }, italic: true, size: 10.5 };
     };
 
+    for (const [key, file] of [["record", planned.record], ["agreementDoc", planned.agreement]] as const) {
+      if (input.missing.has(file.path)) note(key, "Couldn't create — see the application page", RED);
+      else link(key, file.fileName, file.path);
+    }
     for (const std of STANDARD_DOCUMENTS) {
       const key = `doc:${std.category}`;
       const docs = planned.documents.filter((d) => d.category === std.category);

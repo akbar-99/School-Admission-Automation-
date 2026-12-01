@@ -83,4 +83,6 @@ test("plan: class order, one folder per student, clear file names", () => {
     ],
   );
   assert.equal(plan[2].documents[0].storagePath, "x/p.jpeg");
+  assert.equal(plan[2].record.path, "KG 1 - A - PANSY/Sara (260001)/Admission record.pdf");
+  assert.equal(plan[2].agreement.path, "KG 1 - A - PANSY/Sara (260001)/Admission agreement.pdf");
 });

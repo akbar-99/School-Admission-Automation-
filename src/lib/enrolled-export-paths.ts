@@ -6,6 +6,8 @@
 //   KG 1 - A - PANSY/Ayaan Khan (260123)/Passport or Aadhaar.jpeg
 //   KG 1 - A - PANSY/Ayaan Khan (260123)/Birth certificate.pdf
 //   KG 1 - A - PANSY/Ayaan Khan (260123)/Photo.jpeg
+//   KG 1 - A - PANSY/Ayaan Khan (260123)/Admission record.pdf
+//   KG 1 - A - PANSY/Ayaan Khan (260123)/Admission agreement.pdf
 
 import type { DocumentRef } from "@/lib/types";
 
@@ -109,11 +111,19 @@ export interface PlannedDocument {
   path: string; // relative to the ZIP's top folder: "<class>/<student>/<file>"
 }
 
+export interface PlannedFile {
+  fileName: string;
+  path: string; // relative to the ZIP's top folder
+}
+
 export interface PlannedStudent<T extends ZipPlanInput> {
   row: T;
   classFolder: string;
   folder: string; // "<class>/<student>", relative to the ZIP's top folder
   documents: PlannedDocument[];
+  // Made for the download, not uploaded.
+  record: PlannedFile;
+  agreement: PlannedFile;
 }
 
 // Students in class order (grade, section, then name), each with a unique
@@ -142,6 +152,12 @@ export function planEnrolledZip<T extends ZipPlanInput>(rows: T[]): PlannedStude
     const folder = `${classFolder}/${studentFolder}`;
 
     const usedFiles = new Set<string>();
+    const made = (stem: string): PlannedFile => {
+      const fileName = claimUnique(stem, ".pdf", usedFiles);
+      return { fileName, path: `${folder}/${fileName}` };
+    };
+    const record = made("Admission record");
+    const agreement = made("Admission agreement");
     const documents = (row.documents ?? [])
       .filter((doc) => doc?.path)
       .map((doc) => {
@@ -153,6 +169,6 @@ export function planEnrolledZip<T extends ZipPlanInput>(rows: T[]): PlannedStude
         return { category: doc.category, storagePath: doc.path, fileName, path: `${folder}/${fileName}` };
       });
 
-    return { row, classFolder, folder, documents };
+    return { row, classFolder, folder, documents, record, agreement };
   });
 }

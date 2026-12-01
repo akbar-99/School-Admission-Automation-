@@ -51,7 +51,7 @@ export default async function SectionsPage({
           </a>
           <a
             href="/api/admin/export/enrolled-students"
-            title="ZIP: every enrolled student's full details (Excel) plus their passport, birth certificate and photo, in a folder per class"
+            title="ZIP: every enrolled student's full details (Excel), and a folder per student with their admission record, signed agreement, passport, birth certificate and photo"
             className={buttonVariants({ variant: "outline", size: "sm" })}
           >
             <FolderArchive className="size-4" />
