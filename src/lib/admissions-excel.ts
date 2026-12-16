@@ -1,6 +1,7 @@
 import "server-only";
 import ExcelJS from "exceljs";
 import { STATUS_LABEL } from "@/lib/types";
+import { withHold } from "@/lib/admission-hold";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
 
@@ -109,7 +110,7 @@ export async function generateAdmissionsReportExcel(
       phone: r.parentPhone,
       category: r.category ?? "—",
       grade: r.gradeApplying ?? "—",
-      status: STATUS_LABEL[r.status] ?? r.status,
+      status: withHold(STATUS_LABEL[r.status] ?? r.status, r.onHoldForYear),
       lead_score: (() => {
         const effective = r.leadTemperatureOverride ?? r.leadTemperature;
         if (!effective) return "—";

@@ -7,6 +7,11 @@ export function academicYearLabel(startYear: number): string {
   return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 }
 
+// Status text for exports: "Enrolled (on hold for 2028-29)".
+export function withHold(statusLabel: string, onHoldForYear: number | null): string {
+  return onHoldForYear ? `${statusLabel} (on hold for ${academicYearLabel(onHoldForYear)})` : statusLabel;
+}
+
 // The years a family can be held for: the next few after the one admissions
 // are currently for. Never the current year itself — that's not a hold.
 export function holdYearOptions(admissionYear: number, count = 3): number[] {

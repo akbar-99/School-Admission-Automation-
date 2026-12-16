@@ -29,6 +29,8 @@ export interface AdmissionsReportRow {
   withdrawnAt: string | null;
   withdrawalType: WithdrawalType | null;
   withdrawalReason: string | null;
+  // Held for a later academic year (0089); null when not on hold.
+  onHoldForYear: number | null;
   marketingRemarks: string | null;
   leadTemperature: Temperature | null;
   leadTemperatureOverride: Temperature | null;
@@ -76,7 +78,7 @@ export async function fetchAdmissionsReportRows(
   let query = admin
     .from("applications")
     .select(
-      "id, created_by, parent_id, external_contact_id, status, category, grade_applying, admission_number, lead_source, lead_source_other, created_at, lead_student_name, withdrawn_at, withdrawal_type, withdrawal_reason, marketing_remarks, lead_temperature, lead_temperature_override, lead_score_points, parents(full_name, phone), students(full_name), sections(grade, name)",
+      "id, created_by, parent_id, external_contact_id, status, category, grade_applying, admission_number, lead_source, lead_source_other, created_at, lead_student_name, withdrawn_at, withdrawal_type, withdrawal_reason, on_hold_at, on_hold_for_year, marketing_remarks, lead_temperature, lead_temperature_override, lead_score_points, parents(full_name, phone), students(full_name), sections(grade, name)",
     )
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -102,6 +104,8 @@ export async function fetchAdmissionsReportRows(
     withdrawn_at: string | null;
     withdrawal_type: WithdrawalType | null;
     withdrawal_reason: string | null;
+    on_hold_at: string | null;
+    on_hold_for_year: number | null;
     marketing_remarks: string | null;
     lead_temperature: Temperature | null;
     lead_temperature_override: Temperature | null;
@@ -132,6 +136,7 @@ export async function fetchAdmissionsReportRows(
     withdrawnAt: r.withdrawn_at,
     withdrawalType: r.withdrawal_type,
     withdrawalReason: r.withdrawal_reason,
+    onHoldForYear: r.on_hold_at ? r.on_hold_for_year : null,
     marketingRemarks: r.marketing_remarks,
     leadTemperature: r.lead_temperature,
     leadTemperatureOverride: r.lead_temperature_override,

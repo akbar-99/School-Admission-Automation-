@@ -28,6 +28,8 @@ import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/table";
 import { FileDown, FileSpreadsheet } from "lucide-react";
 import { STATUS_LABEL, leadSourceLabel, type AppStatus, type WithdrawalType } from "@/lib/types";
 import { WithdrawalBadge } from "@/components/withdrawal-badge";
+import { Badge } from "@/components/ui/badge";
+import { academicYearLabel } from "@/lib/admission-hold";
 import { LeadTemperatureBadge } from "@/components/lead-temperature-badge";
 import type { Temperature } from "@/lib/lead-scoring";
 
@@ -46,6 +48,7 @@ interface Row {
   withdrawn_at: string | null;
   withdrawal_type: WithdrawalType | null;
   withdrawal_reason: string | null;
+  on_hold_for_year: number | null;
   lead_temperature: Temperature | null;
   lead_temperature_override: Temperature | null;
 }
@@ -299,6 +302,7 @@ async function ApplicationsTableSection({
     withdrawn_at: r.withdrawnAt,
     withdrawal_type: r.withdrawalType,
     withdrawal_reason: r.withdrawalReason,
+    on_hold_for_year: r.onHoldForYear,
     lead_temperature: r.leadTemperature,
     lead_temperature_override: r.leadTemperatureOverride,
   }));
@@ -467,6 +471,11 @@ async function ApplicationsTableSection({
                       {r.withdrawn_at && r.withdrawal_type && (
                         <div>
                           <WithdrawalBadge type={r.withdrawal_type} reason={r.withdrawal_reason} />
+                        </div>
+                      )}
+                      {r.on_hold_for_year && (
+                        <div>
+                          <Badge tone="warning">On hold for {academicYearLabel(r.on_hold_for_year)}</Badge>
                         </div>
                       )}
                     </div>

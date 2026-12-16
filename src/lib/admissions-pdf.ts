@@ -1,6 +1,7 @@
 import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import { STATUS_LABEL } from "@/lib/types";
+import { withHold } from "@/lib/admission-hold";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
 import { pdfSafeText } from "@/lib/pdf-text";
@@ -131,7 +132,7 @@ export async function generateAdmissionsReportPdf(input: AdmissionsReportPdfInpu
     const cellText = (key: (typeof cols)[number]["key"]): string => {
       switch (key) {
         case "status":
-          return STATUS_LABEL[r.status] ?? r.status;
+          return withHold(STATUS_LABEL[r.status] ?? r.status, r.onHoldForYear);
         case "createdAt":
           return fmtDate(r.createdAt);
         case "gradeApplying":

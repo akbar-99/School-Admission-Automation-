@@ -1,12 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { academicYearLabel, holdYearOptions, isEarlyReturn } from "./admission-hold";
+import { academicYearLabel, holdYearOptions, isEarlyReturn, withHold } from "./admission-hold";
 
 test("academic year label", () => {
   assert.equal(academicYearLabel(2028), "2028-29");
   assert.equal(academicYearLabel(2027), "2027-28");
   assert.equal(academicYearLabel(2099), "2099-00");
   assert.equal(academicYearLabel(2008), "2008-09");
+});
+
+test("export status text mentions the hold", () => {
+  assert.equal(withHold("Enrolled", 2028), "Enrolled (on hold for 2028-29)");
+  assert.equal(withHold("Enrolled", null), "Enrolled");
 });
 
 test("hold year options start the year after the current admission year", () => {
