@@ -31,6 +31,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buttonVariants } from "@/components/ui/button";
 import { outcomeLabel, type AppStatus, type SubjectResult } from "@/lib/types";
+import { academicYearLabel } from "@/lib/admission-hold";
 
 // Fisher-Yates shuffle, scoped to runs of consecutive slots that share the
 // same `starts_at` (the input is already sorted chronologically, so a tied
@@ -433,7 +434,16 @@ async function Content({
         </InfoCard>
       )}
 
-      {status === "NEEDS_ADMIN" && (
+      {app.on_hold_at && app.on_hold_for_year && (
+        <InfoCard title={`Admission on hold for ${academicYearLabel(app.on_hold_for_year)}`} tone="info">
+          As you requested, this admission is on hold for the {academicYearLabel(app.on_hold_for_year)} academic
+          year.{app.admission_number ? ` Your admission number ${app.admission_number} stays the same.` : ""} Your
+          payment is kept in full and nothing more is needed from you now — we will contact you before the{" "}
+          {academicYearLabel(app.on_hold_for_year)} year begins to confirm the class.
+        </InfoCard>
+      )}
+
+      {status === "NEEDS_ADMIN" && !app.on_hold_at && (
         <InfoCard title="Almost there" tone="warning">
           Your payment is received. Our team is finalising seat allocation and
           will confirm your admission shortly.
@@ -447,7 +457,7 @@ async function Content({
         </InfoCard>
       )}
 
-      {status === "ENROLLED" && !app.withdrawn_at && !app.study_material_paid && studyMaterialFeePaise > 0 && (
+      {status === "ENROLLED" && !app.withdrawn_at && !app.on_hold_at && !app.study_material_paid && studyMaterialFeePaise > 0 && (
         <Card>
           <CardHeader>
             <CardTitle>Study material payment</CardTitle>
@@ -477,7 +487,7 @@ async function Content({
         </InfoCard>
       )}
 
-      {status === "ENROLLED" && !app.withdrawn_at && (
+      {status === "ENROLLED" && !app.withdrawn_at && !app.on_hold_at && (
         <Onboarding appId={app.id} sectionId={app.section_id} admissionNumber={app.admission_number} />
       )}
     </div>

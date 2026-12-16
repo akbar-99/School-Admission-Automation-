@@ -14,7 +14,9 @@ import {
   pushBroadwaySection,
   pushBroadwaySections,
   isNextYearAdmission,
+  cancelBroadwayAdmission,
 } from "@/lib/broadway";
+import { academicYearLabel } from "@/lib/admission-hold";
 import { appendEnrollmentRow, relabelSectionTab, removeEnrollmentRow, sanitizeTabName } from "@/lib/google-sheets";
 import { needsAssessment } from "@/lib/assessment";
 import { fetchSchoolLogo } from "@/lib/school-logo";
@@ -2157,6 +2159,9 @@ export async function handleAssessmentResult(
 // ---------------------------------------------------------------------------
 export async function syncEnrollmentToBroadway(app: Application, parent: Parent, admissionNumber: string) {
   if (!config.broadway.enabled) return;
+  // Held for a later year (0089) — in no class, nothing to send. Covers the
+  // Admin → Broadway retry, which takes its application id from the form.
+  if (app.on_hold_at) return;
   const admin = createSupabaseAdminClient();
 
   try {
@@ -2328,6 +2333,7 @@ function sheetTabName(grade: string, name: string, batch: string | null): string
 
 export async function syncEnrollmentToGoogleSheet(app: Application, parent: Parent, admissionNumber: string) {
   if (!config.googleSheets.enabled) return;
+  if (app.on_hold_at) return; // held for a later year (0089) — on no class tab
   const admin = createSupabaseAdminClient();
 
   try {
@@ -2796,6 +2802,15 @@ export async function handlePaymentCompleted(
   const sendReceipt = opts.sendReceipt ?? true;
   const admin = createSupabaseAdminClient();
 
+  // Held for a later year (0089): no seat, Broadway, Sheet or welcome message
+  // until an admin brings them back. Checked before enroll_application, which
+  // would otherwise seat a held NEEDS_ADMIN applicant the moment a place
+  // opened up (Resolve seat, Retry enrollment, or a late payment webhook).
+  const { data: holdRow } = await admin.from("applications").select("on_hold_at").eq("id", appId).maybeSingle();
+  if (holdRow?.on_hold_at) {
+    return { status: "ON_HOLD" as const };
+  }
+
   const { data: result, error } = await admin.rpc("enroll_application", {
     p_application: appId,
     p_year: config.admission.year,
@@ -3041,5 +3056,181 @@ export async function handleStudyMaterialPaymentCompleted(applicationId: string)
       subject: "Study material payment received",
       body: `${staffContextLine(await studentLabel(app), parent.full_name)}Study material fee (${formatINR(amount)}) received for admission no. ${app.admission_number ?? app.id}.`,
     }),
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Hold for a later academic year (0089) — the external side of
+// admin_hold_admission, which has already freed the seat and cleared the
+// section. Takes them off the class's Google Sheet tab, cancels their
+// incoming admission in Broadway (it is for the current admission year, and
+// Broadway only knows this year and next), and tells the family and staff.
+// Returns a note for the admin when Broadway needs a manual step.
+// ---------------------------------------------------------------------------
+export async function afterAdmissionHold(
+  appId: string,
+  held: {
+    forYear: number;
+    reason: string;
+    fromSectionId: string | null;
+    fromGrade: string | null;
+    admissionNumber: string | null;
+    broadwayStudentId: string | null;
+    broadwayStatus: string | null;
+  },
+): Promise<{ broadwayNote: string | null }> {
+  const admin = createSupabaseAdminClient();
+  const { data: appRow } = await admin.from("applications").select("*").eq("id", appId).maybeSingle();
+  if (!appRow) return { broadwayNote: null };
+  const app = appRow as Application;
+  const { data: parentRow } = await admin.from("parents").select("*").eq("id", app.parent_id).maybeSingle();
+  const parent = parentRow as Parent | null;
+
+  await removeEnrollmentFromGoogleSheet(app.id, held.admissionNumber, held.fromSectionId, held.fromGrade);
+
+  let broadwayNote: string | null = null;
+  if (config.broadway.enabled && (held.broadwayStudentId || held.broadwayStatus === "synced")) {
+    const result = await cancelBroadwayAdmission(app.id, `On hold for ${academicYearLabel(held.forYear)}: ${held.reason}`);
+    if (result.ok) {
+      await admin.from("applications").update({ broadway_status: "cancelled" }).eq("id", app.id);
+    } else if (result.alreadyJoined) {
+      broadwayNote = "This student has already joined Broadway — withdraw them there too, under Student records.";
+      await logAudit({ action: "broadway.withdraw_needed", entity: "application", entityId: app.id, details: { context: "hold" } });
+    } else {
+      broadwayNote = `Could not cancel them in Broadway (${result.error}) — cancel the incoming admission there.`;
+      await logAudit({
+        action: "broadway.cancel_failed",
+        entity: "application",
+        entityId: app.id,
+        details: { context: "hold", error: result.error },
+      });
+    }
+  }
+
+  if (!parent) return { broadwayNote };
+  const yearLabel = academicYearLabel(held.forYear);
+  const child = await studentLabel(app);
+  const contact = await leadCreatorContact(app);
+  const context = staffContextLine(child, parent.full_name);
+  const admissionLine = held.admissionNumber ? ` (admission number ${held.admissionNumber})` : "";
+
+  await dispatch([
+    ...multiChannel(
+      {
+        applicationId: app.id,
+        event: "ADMISSION_ON_HOLD",
+        subject: `Admission on hold for ${yearLabel}`,
+        body:
+          `Hello ${parent.full_name},\n\nAs you requested, ${child}'s admission${admissionLine} has been put on hold for the ${yearLabel} academic year. ` +
+          `Your payment is kept in full and nothing more is needed from you now.\n\n` +
+          `We will contact you before the ${yearLabel} year begins to confirm the class.\n\n` +
+          `Questions? Contact ${contact.name} at ${contact.phone}.`,
+        // admission_on_hold_v1 — confirmed APPROVED + still UTILITY via the
+        // Graph API directly, not just the dashboard badge.
+        whatsappTemplate: {
+          name: "admission_on_hold_v1",
+          params: [parent.full_name, child, yearLabel, contact.name, contact.phone],
+        },
+      },
+      parent,
+    ),
+    ...fanToStaff(await staffContacts(["admin"]), {
+      applicationId: app.id,
+      event: "ADMISSION_ON_HOLD",
+      subject: `Admission on hold for ${yearLabel}`,
+      body: `${context}Admission${admissionLine} put on hold for ${yearLabel} — seat in ${held.fromGrade ?? "their class"} freed. Reason: ${held.reason}.`,
+    }),
+    ...(await notifyLeadCreator(app, {
+      applicationId: app.id,
+      event: "ADMISSION_ON_HOLD",
+      subject: `Your lead's admission is on hold for ${yearLabel}`,
+      body: `${context}Admission${admissionLine} put on hold for ${yearLabel} at the family's request. Reason: ${held.reason}.`,
+    })),
+  ]);
+  return { broadwayNote };
+}
+
+// ---------------------------------------------------------------------------
+// Bring back from hold — the external side of admin_resume_admission, which
+// has already seated them in the chosen section, set their class and
+// cleared the hold. Sends them to Broadway and the class's Google Sheet tab
+// for the CURRENT admission year, and sends the family the same "admission
+// confirmed" message (and approved templates) as a first enrolment.
+// ---------------------------------------------------------------------------
+export async function afterAdmissionResume(
+  appId: string,
+  resumed: { admissionNumber: string; section: string; fromGrade: string | null },
+): Promise<void> {
+  const admin = createSupabaseAdminClient();
+  const { data: appRow } = await admin.from("applications").select("*").eq("id", appId).maybeSingle();
+  if (!appRow) return;
+  const app = appRow as Application;
+  const { data: parentRow } = await admin.from("parents").select("*").eq("id", app.parent_id).maybeSingle();
+  if (!parentRow) return;
+  const parent = parentRow as Parent;
+
+  await syncEnrollmentToBroadway(app, parent, resumed.admissionNumber);
+  await syncEnrollmentToGoogleSheet(app, parent, resumed.admissionNumber);
+
+  const { data: studentRow } = app.student_id
+    ? await admin.from("students").select("curriculum").eq("id", app.student_id).maybeSingle()
+    : { data: null };
+  const isCbse = (studentRow?.curriculum ?? app.preferred_curriculum) === "CBSE";
+  const portal = applyUrl(app.access_token);
+  const yearLabel = academicYearLabel(config.admission.year);
+  const child = await studentLabel(app);
+  const contact = await leadCreatorContact(app);
+  const context = staffContextLine(child, parent.full_name);
+
+  let onboardingLine = `Onboarding details (study material list, academic calendar and contacts) are available in your portal: ${portal}\n\n`;
+  let booksPhones = "";
+  if (isCbse) {
+    const { booksDepartmentPhonesItems, booksProviderWebsite } = await getSettings();
+    booksPhones = booksDepartmentPhonesItems.join(" / ") || "the school office";
+    const website = booksProviderWebsite ? ` Order online: ${booksProviderWebsite}.` : "";
+    onboardingLine =
+      `Your child follows the CBSE curriculum, so textbooks are arranged separately — ` +
+      `contact our books department at ${booksPhones}.${website}\n` +
+      `Full onboarding details (academic calendar and contacts) are in your portal: ${portal}\n\n`;
+  }
+
+  await dispatch([
+    ...multiChannel(
+      {
+        applicationId: app.id,
+        event: "ADMISSION_RESUMED",
+        subject: `Welcome back — admission confirmed for ${yearLabel}`,
+        body:
+          `Hello ${parent.full_name},\n\n${child}'s admission is confirmed for the ${yearLabel} academic year.\n` +
+          `Admission number: ${resumed.admissionNumber}\nClass & section: ${resumed.section}\n\n` +
+          onboardingLine +
+          `Questions? Contact ${contact.name} at ${contact.phone}.`,
+        // Same approved UTILITY templates as N-8 (first enrolment).
+        whatsappTemplate: isCbse
+          ? {
+              name: "admission_confirmed_cbse_v1",
+              params: [parent.full_name, resumed.admissionNumber, resumed.section, booksPhones, portal, contact.name, contact.phone],
+            }
+          : {
+              name: "admission_confirmed_v2",
+              params: [parent.full_name, resumed.admissionNumber, resumed.section, portal, contact.name, contact.phone],
+            },
+      },
+      parent,
+    ),
+    ...fanToStaff(await staffContacts(["class_teacher", "admin"]), {
+      applicationId: app.id,
+      event: "ADMISSION_RESUMED",
+      subject: "Student back from hold",
+      body: `${context}Back from hold for ${yearLabel} and assigned to ${resumed.section} (admission no. ${resumed.admissionNumber}${
+        resumed.fromGrade ? `; was ${resumed.fromGrade} before the hold` : ""
+      }).`,
+    }),
+    ...(await notifyLeadCreator(app, {
+      applicationId: app.id,
+      event: "ADMISSION_RESUMED",
+      subject: "Your lead is back from hold",
+      body: `${context}Admission confirmed for ${yearLabel} — ${resumed.section}, admission no. ${resumed.admissionNumber}.`,
+    })),
   ]);
 }

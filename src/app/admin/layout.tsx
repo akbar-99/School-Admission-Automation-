@@ -25,6 +25,7 @@ export default async function AdminLayout({
         { href: "/admin/payments", label: "Payments" },
         { href: "/admin/assessments", label: "Assessments" },
         { href: "/admin/sections", label: "Sections" },
+        { href: "/admin/on-hold", label: "On hold" },
         { href: "/admin/staff", label: "Staff" },
         { href: "/admin/broadway", label: "Broadway" },
         { href: "/admin/notifications", label: "Notifications" },

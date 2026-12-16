@@ -110,6 +110,9 @@ export async function ensureStudyMaterialOnlyOrder(
   if (app.withdrawn_at) {
     throw new Error("This admission has been withdrawn");
   }
+  if (app.on_hold_at) {
+    throw new Error("This admission is on hold for a later year");
+  }
   if (app.study_material_paid) {
     throw new Error("Study material fee has already been paid");
   }

@@ -272,6 +272,9 @@ async function BroadwayBody() {
         "id, admission_number, grade_applying, broadway_status, broadway_class_name, broadway_warning, students(full_name), parents(full_name)",
       )
       .in("broadway_status", ["no_mapping", "send_failed"])
+      // Held for a later year (0089): in no class, and nothing to send to
+      // Broadway until they're brought back.
+      .is("on_hold_at", null)
       .order("created_at", { ascending: false }),
   ]);
 

@@ -26,7 +26,10 @@ import {
   removeEnrollmentFromGoogleSheet,
   syncEnrollmentToGoogleSheet,
   syncSectionToBroadway,
+  afterAdmissionHold,
+  afterAdmissionResume,
 } from "@/lib/workflow";
+import { academicYearLabel, holdYearOptions, HOLD_REFUSALS, RESUME_REFUSALS } from "@/lib/admission-hold";
 import { cancelBroadwayAdmission, removeBroadwaySection } from "@/lib/broadway";
 import { logAudit } from "@/lib/audit";
 import { config, CURRICULUM_OPTIONS } from "@/lib/config";
@@ -1360,6 +1363,12 @@ export async function retryEnrollment(formData: FormData) {
         encodeURIComponent("No open section for this grade — needs a manual seat allocation."),
     );
   }
+  if (result.status === "ON_HOLD") {
+    redirect(
+      `/admin/applications/${application_id}?error=` +
+        encodeURIComponent("This admission is on hold for a later year — use Bring back instead."),
+    );
+  }
   redirect(`/admin/applications/${application_id}?ok=` + encodeURIComponent("Enrolled."));
 }
 
@@ -1704,6 +1713,7 @@ export async function resolveSeat(formData: FormData) {
   });
   if (result.status === "ENROLLED") back("Student enrolled and assigned a section.");
   if (result.status === "NEEDS_ADMIN") back("Still no seat available — add capacity first.", "error");
+  if (result.status === "ON_HOLD") back("This admission is on hold for a later year — use Bring back on the student's page.", "error");
   back("Processed.");
 }
 
@@ -2116,4 +2126,157 @@ export async function retrySectionBroadwaySync(formData: FormData) {
   });
   revalidatePath("/admin/sections");
   sectionsBack("Retry attempted — check the status below.");
+}
+
+// ---------------------------------------------------------------------------
+// Hold for a later academic year (0089). A paid family that wants a later
+// year keeps its admission number and payment (no refund, no extra charge)
+// and gives up its class until an admin brings it back. The acting user
+// comes from the session, never the form.
+// ---------------------------------------------------------------------------
+const HoldAdmissionSchema = z.object({
+  application_id: z.string().uuid(),
+  for_year: z.coerce.number().int(),
+  reason: z.string().trim().min(3, "Give a short reason").max(500),
+});
+
+export async function holdAdmission(formData: FormData) {
+  const { profile } = await requireRole(["admin", "coo"]);
+  const applicationId = String(formData.get("application_id") ?? "");
+  const appBack = (msg: string, type: "ok" | "error"): never =>
+    redirect(`/admin/applications/${applicationId}?${type}=` + encodeURIComponent(msg));
+
+  const parsed = HoldAdmissionSchema.safeParse({
+    application_id: applicationId,
+    for_year: formData.get("for_year"),
+    reason: formData.get("reason"),
+  });
+  if (!parsed.success) appBack(parsed.error.issues[0].message, "error");
+  const input = parsed.data!;
+  if (!holdYearOptions(config.admission.year).includes(input.for_year)) {
+    appBack("Pick one of the listed academic years.", "error");
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin.rpc("admin_hold_admission", {
+    p_application: input.application_id,
+    p_for_year: input.for_year,
+    p_reason: input.reason,
+    p_actor: profile.id,
+  });
+  if (error) appBack(`Could not put the admission on hold: ${error.message}`, "error");
+  const r = data as {
+    status: string;
+    from_section_id?: string | null;
+    from_grade?: string | null;
+    admission_number?: string | null;
+    broadway_student_id?: string | null;
+    broadway_status?: string | null;
+  };
+  if (r.status !== "OK") appBack(HOLD_REFUSALS[r.status] ?? `Could not put the admission on hold (${r.status}).`, "error");
+
+  await logAudit({
+    actorId: profile.id,
+    actorRole: profile.role,
+    action: "admission.on_hold",
+    entity: "application",
+    entityId: input.application_id,
+    details: {
+      for_year: input.for_year,
+      reason: input.reason,
+      from_section_id: r.from_section_id ?? null,
+      from_grade: r.from_grade ?? null,
+      admission_number: r.admission_number ?? null,
+    },
+  });
+  const { broadwayNote } = await afterAdmissionHold(input.application_id, {
+    forYear: input.for_year,
+    reason: input.reason,
+    fromSectionId: r.from_section_id ?? null,
+    fromGrade: r.from_grade ?? null,
+    admissionNumber: r.admission_number ?? null,
+    broadwayStudentId: r.broadway_student_id ?? null,
+    broadwayStatus: r.broadway_status ?? null,
+  });
+
+  revalidatePath(`/admin/applications/${input.application_id}`);
+  revalidatePath("/admin/on-hold");
+  revalidatePath("/admin/sections");
+  revalidatePath("/admin");
+  appBack(
+    `Admission on hold for ${academicYearLabel(input.for_year)} — seat freed, admission number and payment kept.` +
+      (broadwayNote ? ` ${broadwayNote}` : ""),
+    "ok",
+  );
+}
+
+const ResumeAdmissionSchema = z.object({
+  application_id: z.string().uuid(),
+  section_id: z.string().uuid("Pick a section"),
+});
+
+export async function resumeAdmission(formData: FormData) {
+  const { profile } = await requireRole(["admin", "coo"]);
+  const applicationId = String(formData.get("application_id") ?? "");
+  const appBack = (msg: string, type: "ok" | "error"): never =>
+    redirect(`/admin/applications/${applicationId}?${type}=` + encodeURIComponent(msg));
+
+  const parsed = ResumeAdmissionSchema.safeParse({
+    application_id: applicationId,
+    section_id: formData.get("section_id"),
+  });
+  if (!parsed.success) appBack(parsed.error.issues[0].message, "error");
+  const input = parsed.data!;
+
+  const admin = createSupabaseAdminClient();
+  const { data, error } = await admin.rpc("admin_resume_admission", {
+    p_application: input.application_id,
+    p_section: input.section_id,
+    p_actor: profile.id,
+  });
+  if (error) appBack(`Could not bring the student back: ${error.message}`, "error");
+  const r = data as {
+    status: string;
+    admission_number?: string;
+    new_admission_number?: boolean;
+    section?: string;
+    grade?: string;
+    from_grade?: string | null;
+    for_year?: number | null;
+    held_since?: string | null;
+  };
+  if (r.status !== "OK") appBack(RESUME_REFUSALS[r.status] ?? `Could not bring the student back (${r.status}).`, "error");
+
+  await logAudit({
+    actorId: profile.id,
+    actorRole: profile.role,
+    action: "admission.resumed",
+    entity: "application",
+    entityId: input.application_id,
+    details: {
+      section_id: input.section_id,
+      section: r.section,
+      grade: r.grade,
+      from_grade: r.from_grade ?? null,
+      held_for_year: r.for_year ?? null,
+      held_since: r.held_since ?? null,
+      admission_number: r.admission_number,
+      new_admission_number: r.new_admission_number ?? false,
+      admission_year: config.admission.year,
+    },
+  });
+  await afterAdmissionResume(input.application_id, {
+    admissionNumber: r.admission_number!,
+    section: r.section!,
+    fromGrade: r.from_grade ?? null,
+  });
+
+  revalidatePath(`/admin/applications/${input.application_id}`);
+  revalidatePath("/admin/on-hold");
+  revalidatePath("/admin/sections");
+  revalidatePath("/admin");
+  appBack(
+    `Back from hold — enrolled in ${r.section} for ${academicYearLabel(config.admission.year)} (admission no. ${r.admission_number}).`,
+    "ok",
+  );
 }

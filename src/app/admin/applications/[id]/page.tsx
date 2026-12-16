@@ -19,8 +19,10 @@ import {
   cancelClassChange,
   deleteApplication,
   grantRetest,
+  holdAdmission,
   reassignLeadOwner,
   recordManualPayment,
+  resumeAdmission,
   retryEnrollment,
   rotateAccessToken,
   startClassChange,
@@ -40,6 +42,7 @@ import {
 import { StudentEditForm } from "@/components/admin/student-edit-form";
 import { CancelClassChangeButton, ClassChangePanel } from "@/components/admin/class-change-panel";
 import { Badge } from "@/components/ui/badge";
+import { academicYearLabel, holdYearOptions, isEarlyReturn } from "@/lib/admission-hold";
 import { leadSourceLabel, outcomeLabel, type Application, type Student, type Parent, type Payment, type SubjectResult, type AssessmentOutcome } from "@/lib/types";
 
 const DOC_LABEL: Record<string, string> = {
@@ -160,6 +163,45 @@ export default async function ApplicationDetailPage({
     ["DETAILS_PENDING", "AGREEMENT_SENT", "REJECTED"].includes(app.status);
   const changeLaterPhase = changeFeatureLive && assessed && !openChange && (payments.length > 0 || Boolean(app.section_id));
 
+  // "Hold for a later year" (0089): paid families only; while held they're
+  // in no class, and the admin brings them back into any section of their
+  // own curriculum (the database enforces the same rule).
+  const onHold = Boolean(app.on_hold_at);
+  const canHold = !onHold && !app.withdrawn_at && !openChange && ["ENROLLED", "NEEDS_ADMIN"].includes(app.status);
+  const studentCurriculum = (student?.curriculum ?? app.preferred_curriculum) as Curriculum | null;
+  const [heldByRes, holdSectionsRes] = onHold
+    ? await Promise.all([
+        app.on_hold_by
+          ? admin.from("users").select("full_name, email").eq("id", app.on_hold_by).maybeSingle()
+          : Promise.resolve({ data: null }),
+        admin.from("sections").select("id, grade, name, batch, capacity, filled, curriculum"),
+      ])
+    : [{ data: null }, { data: [] }];
+  const heldBy = heldByRes.data as { full_name: string | null; email: string | null } | null;
+  const holdSections = ((holdSectionsRes.data ?? []) as {
+    id: string;
+    grade: string;
+    name: string;
+    batch: string | null;
+    capacity: number;
+    filled: number;
+    curriculum: Curriculum | null;
+  }[]).sort((a, b) =>
+    `${a.grade} ${a.name} ${a.batch ?? ""}`.localeCompare(`${b.grade} ${b.name} ${b.batch ?? ""}`, undefined, { numeric: true }),
+  );
+  const sectionLabel = (s: { grade: string; name: string; batch: string | null }) =>
+    `${s.grade}-${s.name}${s.batch ? ` (${s.batch})` : ""}`;
+  const resumeOptions = holdSections.filter((s) => {
+    const sectionCurriculum = s.curriculum ?? curriculumOfGrade(s.grade);
+    return !studentCurriculum || !sectionCurriculum || sectionCurriculum === studentCurriculum;
+  });
+  const heldFromSection = holdSections.find((s) => s.id === app.on_hold_from_section_id) ?? null;
+  const defaultResumeSection =
+    heldFromSection && resumeOptions.includes(heldFromSection) && heldFromSection.filled < heldFromSection.capacity
+      ? heldFromSection.id
+      : "";
+  const earlyReturn = isEarlyReturn(app.on_hold_for_year, config.admission.year);
+
   // Every lead-attribution stat (Team dashboard, performance report) groups
   // by created_by — this list lets an admin reassign it directly, e.g. when
   // two staff share the same display name and a lead got logged under the
@@ -195,7 +237,12 @@ export default async function ApplicationDetailPage({
           </h1>
           <p className="font-mono text-xs text-muted-foreground">{app.id}</p>
         </div>
-        <StatusBadge status={app.status} />
+        <div className="flex flex-wrap items-center gap-2">
+          {onHold && app.on_hold_for_year && (
+            <Badge tone="warning">On hold for {academicYearLabel(app.on_hold_for_year)}</Badge>
+          )}
+          <StatusBadge status={app.status} />
+        </div>
       </div>
 
       {error && (
@@ -243,7 +290,7 @@ export default async function ApplicationDetailPage({
         </Alert>
       )}
 
-      {(app.status === "PAYMENT_COMPLETED" || app.status === "NEEDS_ADMIN") && (
+      {(app.status === "PAYMENT_COMPLETED" || app.status === "NEEDS_ADMIN") && !onHold && (
         <Alert variant="warning" className="print:hidden flex flex-wrap items-center justify-between gap-3">
           <span>
             {app.status === "NEEDS_ADMIN"
@@ -352,7 +399,7 @@ export default async function ApplicationDetailPage({
         />
       </Section>
 
-      {(canChangeClass || changeLaterPhase) && (
+      {(canChangeClass || changeLaterPhase) && !onHold && (
         <Card className="print:hidden">
           <CardHeader>
             <CardTitle>Change class</CardTitle>
@@ -378,6 +425,105 @@ export default async function ApplicationDetailPage({
                 — changing class at this stage (fee difference, seat move, Broadway) is coming in phase 2.
               </p>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {canHold && (
+        <Card className="print:hidden">
+          <CardHeader>
+            <CardTitle>Hold for a later year</CardTitle>
+            <CardDescription>
+              For a family that has paid but wants a later academic year. They keep their admission number and what
+              they paid — no refund, and nothing more to pay. Their seat is freed and they come off the class roster,
+              Broadway and the Google Sheet until you bring them back (Admin → On hold). The parent is told.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form action={holdAdmission} className="space-y-3">
+              <input type="hidden" name="application_id" value={app.id} />
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="hold_for_year" className="text-xs">Hold for</Label>
+                  <Select id="hold_for_year" name="for_year" defaultValue={holdYearOptions(config.admission.year)[0]} className="h-9 py-1 text-sm">
+                    {holdYearOptions(config.admission.year).map((y) => (
+                      <option key={y} value={y}>
+                        {academicYearLabel(y)}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                <div className="min-w-64 flex-1 space-y-1">
+                  <Label htmlFor="hold_reason" className="text-xs">Reason</Label>
+                  <Input
+                    id="hold_reason"
+                    name="reason"
+                    required
+                    minLength={3}
+                    maxLength={500}
+                    placeholder="e.g. Parent wants admission for 2028-29, not 2027-28"
+                    className="h-9"
+                  />
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" required className="size-4" />
+                The family asked for this, and knows their seat in {section ? sectionLabel(section) : app.grade_applying ?? "this class"} will be given up.
+              </label>
+              <SubmitButton size="sm" variant="outline" pendingText="Putting on hold…">
+                Put on hold
+              </SubmitButton>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {onHold && app.on_hold_for_year && (
+        <Card className="print:hidden border-amber-200">
+          <CardHeader>
+            <CardTitle>On hold for {academicYearLabel(app.on_hold_for_year)}</CardTitle>
+            <CardDescription>
+              Held since {formatDate(app.on_hold_at!)}
+              {heldBy ? ` by ${heldBy.full_name ?? heldBy.email}` : ""}
+              {app.on_hold_reason ? ` — “${app.on_hold_reason}”` : ""}. Was in{" "}
+              {heldFromSection ? sectionLabel(heldFromSection) : app.on_hold_from_grade ?? "no section yet"}. Admission
+              number {app.admission_number ?? "(given on return)"} and payment are kept; they aren&apos;t in any class.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {earlyReturn && (
+              <Alert variant="warning">
+                Admissions are currently for {academicYearLabel(config.admission.year)}. Bringing them back now puts them
+                into {academicYearLabel(config.admission.year)} — only do that if the family changed their mind. To bring
+                them back for {academicYearLabel(app.on_hold_for_year)}, wait until admissions open for that year.
+              </Alert>
+            )}
+            <form action={resumeAdmission} className="flex flex-wrap items-end gap-3">
+              <input type="hidden" name="application_id" value={app.id} />
+              <div className="space-y-1">
+                <Label htmlFor="resume_section" className="text-xs">Bring back into</Label>
+                <Select id="resume_section" name="section_id" required defaultValue={defaultResumeSection} className="h-9 py-1 text-sm">
+                  <option value="">Pick a class and section…</option>
+                  {resumeOptions.map((s) => {
+                    const left = s.capacity - s.filled;
+                    return (
+                      <option key={s.id} value={s.id} disabled={left <= 0}>
+                        {sectionLabel(s)}
+                        {s.curriculum ? ` · ${s.curriculum}` : ""} — {left > 0 ? `${left} seat${left === 1 ? "" : "s"} left` : "full"}
+                      </option>
+                    );
+                  })}
+                </Select>
+              </div>
+              <SubmitButton size="sm" pendingText="Bringing back…">
+                Bring back
+              </SubmitButton>
+            </form>
+            <p className="text-xs text-muted-foreground">
+              Any class of their curriculum ({studentCurriculum ?? "not set"}) — they join it for{" "}
+              {academicYearLabel(config.admission.year)} straight away, with no new assessment and nothing more to pay.
+              Broadway, the Google Sheet and the family&apos;s &quot;admission confirmed&quot; message happen automatically.
+            </p>
           </CardContent>
         </Card>
       )}

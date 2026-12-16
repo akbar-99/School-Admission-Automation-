@@ -146,6 +146,15 @@ export interface Application {
   withdrawal_type: WithdrawalType | null;
   withdrawal_reason: string | null;
   withdrawn_by: string | null;
+  // Held for a later academic year (0089): paid and admitted, but not in any
+  // class until an admin brings them back. Layered on `status` like a
+  // withdrawal; section_id is cleared while held.
+  on_hold_at: string | null;
+  on_hold_for_year: number | null;
+  on_hold_reason: string | null;
+  on_hold_by: string | null;
+  on_hold_from_section_id: string | null;
+  on_hold_from_grade: string | null;
   dismissed_at: string | null;
   dismissed_by: string | null;
   marketing_remarks: string | null;
