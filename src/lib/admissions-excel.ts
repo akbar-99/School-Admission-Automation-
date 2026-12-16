@@ -1,6 +1,6 @@
 import "server-only";
 import ExcelJS from "exceljs";
-import { STATUS_LABEL } from "@/lib/types";
+import { STATUS_LABEL, leadSourceLabel } from "@/lib/types";
 import { withHold } from "@/lib/admission-hold";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
@@ -28,6 +28,7 @@ const COLUMNS: { key: string; header: string; width: number }[] = [
   { key: "category", header: "Category", width: 12 },
   { key: "grade", header: "Grade", width: 10 },
   { key: "status", header: "Status", width: 20 },
+  { key: "lead_source", header: "Lead source", width: 16 },
   { key: "lead_score", header: "Lead score", width: 16 },
   { key: "admission_no", header: "Admission No.", width: 16 },
   { key: "section", header: "Section", width: 12 },
@@ -111,6 +112,7 @@ export async function generateAdmissionsReportExcel(
       category: r.category ?? "—",
       grade: r.gradeApplying ?? "—",
       status: withHold(STATUS_LABEL[r.status] ?? r.status, r.onHoldForYear),
+      lead_source: leadSourceLabel(r.leadSource, r.leadSourceOther),
       lead_score: (() => {
         const effective = r.leadTemperatureOverride ?? r.leadTemperature;
         if (!effective) return "—";

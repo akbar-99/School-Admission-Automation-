@@ -1,6 +1,6 @@
 import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { STATUS_LABEL } from "@/lib/types";
+import { STATUS_LABEL, leadSourceLabel } from "@/lib/types";
 import { withHold } from "@/lib/admission-hold";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
@@ -87,26 +87,28 @@ export async function generateAdmissionsReportPdf(input: AdmissionsReportPdfInpu
 
   // ---- Table ----
   // Every column width here was measured directly (header label width at
-  // bold 8.5pt + 6pt padding) before picking it — CATEGORY/GRADE previously
-  // overlapped ("CATEGORYGRADE" with no gap) from guessing widths instead.
-  const cols: {
-    key: keyof AdmissionsReportRow | "status" | "createdAt" | "section" | "category" | "leadScore";
-    label: string;
-    x: number;
-    w: number;
-  }[] = [
-    { key: "studentName", label: "STUDENT", x: M, w: 92 },
-    { key: "parentName", label: "PARENT", x: M + 92, w: 78 },
-    { key: "parentPhone", label: "PHONE", x: M + 170, w: 66 },
-    { key: "category", label: "CATEGORY", x: M + 236, w: 58 },
-    { key: "gradeApplying", label: "GRADE", x: M + 294, w: 44 },
-    { key: "status", label: "STATUS", x: M + 338, w: 80 },
-    { key: "leadScore", label: "LEAD SCORE", x: M + 418, w: 72 },
-    { key: "admissionNumber", label: "ADM. NO.", x: M + 490, w: 62 },
-    { key: "section", label: "SECTION", x: M + 552, w: 50 },
-    { key: "createdAt", label: "CREATED", x: M + 602, w: 62 },
-    { key: "marketingRemarks", label: "REMARKS", x: M + 664, w: right - (M + 664) },
+  // bold 8.5pt + 6pt padding, and typical values at 9pt + 10pt) before
+  // picking it — CATEGORY/GRADE previously overlapped ("CATEGORYGRADE" with
+  // no gap) from guessing widths instead. PHONE fits a full +971 number.
+  // Remarks take what's left; each column starts where the last one ends.
+  type ColKey = keyof AdmissionsReportRow | "status" | "createdAt" | "section" | "category" | "leadScore" | "source";
+  const widths: { key: ColKey; label: string; w: number }[] = [
+    { key: "studentName", label: "STUDENT", w: 86 },
+    { key: "parentName", label: "PARENT", w: 72 },
+    { key: "parentPhone", label: "PHONE", w: 76 },
+    { key: "category", label: "CATEGORY", w: 54 },
+    { key: "gradeApplying", label: "GRADE", w: 52 },
+    { key: "status", label: "STATUS", w: 84 },
+    { key: "source", label: "SOURCE", w: 56 },
+    { key: "leadScore", label: "LEAD SCORE", w: 64 },
+    { key: "admissionNumber", label: "ADM. NO.", w: 48 },
+    { key: "section", label: "SECTION", w: 56 },
+    { key: "createdAt", label: "CREATED", w: 62 },
   ];
+  const cols: { key: ColKey; label: string; x: number; w: number }[] = [];
+  for (const c of widths) cols.push({ ...c, x: M + cols.reduce((sum, prev) => sum + prev.w, 0) });
+  const remarksX = M + cols.reduce((sum, c) => sum + c.w, 0);
+  cols.push({ key: "marketingRemarks", label: "REMARKS", x: remarksX, w: right - remarksX });
 
   const headerRow = (yy: number) => {
     page.drawRectangle({ x: M, y: yy - 20, width: right - M, height: 20, color: TEAL });
@@ -139,6 +141,8 @@ export async function generateAdmissionsReportPdf(input: AdmissionsReportPdfInpu
           return r.gradeApplying ?? "—";
         case "category":
           return r.category ?? "—";
+        case "source":
+          return leadSourceLabel(r.leadSource, r.leadSourceOther);
         case "admissionNumber":
           return r.admissionNumber ?? "—";
         case "section":
