@@ -4,7 +4,7 @@ import { STATUS_LABEL, leadSourceLabel } from "@/lib/types";
 import { withHold } from "@/lib/admission-hold";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
-import { summarizeAdmissions, type CountLine } from "@/lib/admissions-summary";
+import { countList, summarizeAdmissions, type CountLine } from "@/lib/admissions-summary";
 
 const TEAL = "FF1B7E9A";
 const INK = "FF14323B";
@@ -51,8 +51,11 @@ export async function generateAdmissionsReportExcel(
   workbook.creator = input.schoolName;
   workbook.created = new Date();
 
+  // Rows 1–3 letterhead, 4 filters, 5–7 summary, 8 column headers (frozen
+  // with everything above it), data from 9.
+  const HEADER_ROW = 8;
   const sheet = workbook.addWorksheet("Admissions Report", {
-    views: [{ state: "frozen", ySplit: 7 }],
+    views: [{ state: "frozen", ySplit: HEADER_ROW }],
   });
   sheet.columns = COLUMNS.map((c) => ({ key: c.key, width: c.width }));
 
@@ -81,24 +84,44 @@ export async function generateAdmissionsReportExcel(
   sheet.getCell("B3").value = "ADMISSIONS REPORT";
   sheet.getCell("B3").font = { size: 12, bold: true, color: { argb: INK } };
 
-  const summary = summarizeAdmissions(input.rows);
+  const records = `${input.rows.length} record${input.rows.length === 1 ? "" : "s"}`;
   sheet.mergeCells(`B4:${lastCol}4`);
-  sheet.getCell("B4").value =
-    `Total ${summary.total}   ·   Enrolled ${summary.enrolled}   ·   Awaiting payment ${summary.awaitingPayment}   ·   ` +
-    `Needs admin ${summary.needsAdmin}   —   counts by status and lead source are on the Summary sheet`;
-  sheet.getCell("B4").font = { size: 10, bold: true, color: { argb: INK } };
+  sheet.getCell("B4").value = `Filters: ${input.filterSummary}   ·   Generated: ${input.generatedAt}   ·   ${records}`;
+  sheet.getCell("B4").font = { size: 10, color: { argb: GREY } };
 
-  sheet.mergeCells(`A5:${lastCol}5`);
-  sheet.getCell("A5").value = `Filters: ${input.filterSummary}`;
-  sheet.getCell("A5").font = { size: 10, color: { argb: GREY } };
-
-  sheet.mergeCells(`A6:${lastCol}6`);
-  sheet.getCell("A6").value =
-    `Generated: ${input.generatedAt}   ·   ${input.rows.length} record${input.rows.length === 1 ? "" : "s"}`;
-  sheet.getCell("A6").font = { size: 10, italic: true, color: { argb: GREY } };
+  // ---- Summary box, same as the PDF: the dashboard's four totals, then
+  // counts by status and by lead source for the records below ----
+  const summary = summarizeAdmissions(input.rows);
+  const summaryRows: [string, string, boolean][] = [
+    [
+      "Totals",
+      `Total applications ${summary.total}   ·   Enrolled ${summary.enrolled}   ·   ` +
+        `Awaiting payment ${summary.awaitingPayment}   ·   Needs admin ${summary.needsAdmin}`,
+      true,
+    ],
+    ["By status", countList(summary.byStatus) || "—", false],
+    ["By lead source", countList(summary.bySource) || "—", false],
+  ];
+  summaryRows.forEach(([label, value, strong], i) => {
+    const rowNo = 5 + i;
+    sheet.mergeCells(`C${rowNo}:${lastCol}${rowNo}`);
+    const labelCell = sheet.getCell(`B${rowNo}`);
+    const valueCell = sheet.getCell(`C${rowNo}`);
+    labelCell.value = label;
+    labelCell.font = { size: 10.5, bold: true, color: { argb: TEAL } };
+    valueCell.value = value;
+    valueCell.font = { size: strong ? 11 : 10.5, bold: strong, color: { argb: INK } };
+    for (const cell of [labelCell, valueCell]) {
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: SOFT } };
+      cell.alignment = { vertical: "middle", wrapText: true };
+    }
+    // Merged cells don't grow to fit, so give a long list room for its
+    // wrapped lines (about 150 characters fit across columns C–L).
+    sheet.getRow(rowNo).height = 16 * Math.max(1, Math.ceil(value.length / 150)) + 4;
+  });
 
   // ---- Header row ----
-  const headerRow = sheet.getRow(7);
+  const headerRow = sheet.getRow(HEADER_ROW);
   COLUMNS.forEach((c, i) => {
     const cell = headerRow.getCell(i + 1);
     cell.value = c.header;
@@ -109,7 +132,7 @@ export async function generateAdmissionsReportExcel(
   });
   headerRow.height = 20;
   headerRow.commit();
-  sheet.autoFilter = { from: { row: 7, column: 1 }, to: { row: 7, column: COLUMNS.length } };
+  sheet.autoFilter = { from: { row: HEADER_ROW, column: 1 }, to: { row: HEADER_ROW, column: COLUMNS.length } };
 
   // ---- Data rows ----
   input.rows.forEach((r, i) => {
