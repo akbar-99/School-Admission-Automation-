@@ -4,7 +4,8 @@ import { STATUS_LABEL, leadSourceLabel } from "@/lib/types";
 import { withHold } from "@/lib/admission-hold";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
-import { pdfSafeText } from "@/lib/pdf-text";
+import { pdfSafeText, wrapText } from "@/lib/pdf-text";
+import { countList, summarizeAdmissions } from "@/lib/admissions-summary";
 
 // Brand palette (matches result-pdf.ts / the web theme).
 const TEAL = rgb(0x1b / 255, 0x7e / 255, 0x9a / 255);
@@ -83,7 +84,38 @@ export async function generateAdmissionsReportPdf(input: AdmissionsReportPdfInpu
   text(page, `Filters: ${input.filterSummary}`, M, y, 9.5, font, GREY);
   const countLabel = `${input.rows.length} record${input.rows.length === 1 ? "" : "s"}`;
   text(page, countLabel, right - font.widthOfTextAtSize(countLabel, 9.5), y, 9.5, bold, INK);
-  y -= 22;
+  y -= 14;
+
+  // ---- Summary: the dashboard's four totals, then counts by status and
+  // by lead source, for the records in this report ----
+  const summary = summarizeAdmissions(input.rows);
+  const tiles: [string, number][] = [
+    ["Total applications", summary.total],
+    ["Enrolled", summary.enrolled],
+    ["Awaiting payment", summary.awaitingPayment],
+    ["Needs admin", summary.needsAdmin],
+  ];
+  const gap = 10;
+  const tileW = (right - M - gap * (tiles.length - 1)) / tiles.length;
+  const tileH = 42;
+  tiles.forEach(([label, value], i) => {
+    const x = M + i * (tileW + gap);
+    page.drawRectangle({ x, y: y - tileH, width: tileW, height: tileH, color: SOFT, borderColor: LINE, borderWidth: 0.75 });
+    text(page, String(value), x + 12, y - 21, 17, bold, INK);
+    text(page, label, x + 12, y - 34, 8.5, font, GREY);
+  });
+  y -= tileH + 14;
+
+  const countRow = (label: string, list: string) => {
+    const labelW = 88;
+    const lines = wrapText(pdfSafeText(list, font), font, 9, right - M - labelW, 3);
+    text(page, label, M, y, 9, bold, INK);
+    lines.forEach((line, i) => text(page, line, M + labelW, y - i * 12.5, 9, font, INK));
+    y -= lines.length * 12.5 + 5;
+  };
+  countRow("By status:", countList(summary.byStatus) || "—");
+  countRow("By lead source:", countList(summary.bySource) || "—");
+  y -= 8;
 
   // ---- Table ----
   // Every column width here was measured directly (header label width at

@@ -4,6 +4,7 @@ import { STATUS_LABEL, leadSourceLabel } from "@/lib/types";
 import { withHold } from "@/lib/admission-hold";
 import { TEMPERATURE_LABEL } from "@/lib/lead-scoring";
 import type { AdmissionsReportRow } from "@/lib/admissions-report";
+import { summarizeAdmissions, type CountLine } from "@/lib/admissions-summary";
 
 const TEAL = "FF1B7E9A";
 const INK = "FF14323B";
@@ -80,6 +81,13 @@ export async function generateAdmissionsReportExcel(
   sheet.getCell("B3").value = "ADMISSIONS REPORT";
   sheet.getCell("B3").font = { size: 12, bold: true, color: { argb: INK } };
 
+  const summary = summarizeAdmissions(input.rows);
+  sheet.mergeCells(`B4:${lastCol}4`);
+  sheet.getCell("B4").value =
+    `Total ${summary.total}   ·   Enrolled ${summary.enrolled}   ·   Awaiting payment ${summary.awaitingPayment}   ·   ` +
+    `Needs admin ${summary.needsAdmin}   —   counts by status and lead source are on the Summary sheet`;
+  sheet.getCell("B4").font = { size: 10, bold: true, color: { argb: INK } };
+
   sheet.mergeCells(`A5:${lastCol}5`);
   sheet.getCell("A5").value = `Filters: ${input.filterSummary}`;
   sheet.getCell("A5").font = { size: 10, color: { argb: GREY } };
@@ -135,6 +143,59 @@ export async function generateAdmissionsReportExcel(
     row.getCell("remarks").alignment = { wrapText: true, vertical: "top" };
   });
 
+  addSummarySheet(workbook, input, summary);
+
   const buffer = await workbook.xlsx.writeBuffer();
   return Buffer.from(buffer);
+}
+
+// Second sheet: the dashboard's four totals, then counts by status and by
+// lead source, each as a small two-column table.
+function addSummarySheet(
+  workbook: ExcelJS.Workbook,
+  input: AdmissionsReportExcelInput,
+  summary: ReturnType<typeof summarizeAdmissions>,
+) {
+  const sheet = workbook.addWorksheet("Summary");
+  sheet.columns = [{ width: 30 }, { width: 12 }];
+
+  sheet.getCell("A1").value = `${input.schoolName} — admissions summary`;
+  sheet.getCell("A1").font = { size: 14, bold: true, color: { argb: TEAL } };
+  sheet.getCell("A2").value = `Filters: ${input.filterSummary}`;
+  sheet.getCell("A2").font = { size: 10, color: { argb: GREY } };
+  sheet.getCell("A3").value = `Generated: ${input.generatedAt}`;
+  sheet.getCell("A3").font = { size: 10, italic: true, color: { argb: GREY } };
+
+  let rowNo = 5;
+  const table = (title: string, lines: CountLine[]) => {
+    const header = sheet.getRow(rowNo++);
+    [title, "Count"].forEach((value, i) => {
+      const cell = header.getCell(i + 1);
+      cell.value = value;
+      cell.font = { bold: true, color: { argb: WHITE } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: TEAL } };
+      cell.alignment = { horizontal: i === 1 ? "right" : "left" };
+    });
+    lines.forEach((line, i) => {
+      const row = sheet.getRow(rowNo++);
+      row.getCell(1).value = line.label;
+      row.getCell(2).value = line.count;
+      row.eachCell((cell) => {
+        cell.font = { color: { argb: INK }, size: 10.5 };
+        cell.border = { bottom: { style: "thin", color: { argb: "FFE0E9EA" } } };
+        if (i % 2 === 1) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: SOFT } };
+      });
+    });
+    if (!lines.length) sheet.getRow(rowNo++).getCell(1).value = "—";
+    rowNo += 1;
+  };
+
+  table("Totals", [
+    { label: "Total applications", count: summary.total },
+    { label: "Enrolled", count: summary.enrolled },
+    { label: "Awaiting payment", count: summary.awaitingPayment },
+    { label: "Needs admin", count: summary.needsAdmin },
+  ]);
+  table("By status", summary.byStatus);
+  table("By lead source", summary.bySource);
 }
