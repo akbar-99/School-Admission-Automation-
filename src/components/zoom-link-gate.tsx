@@ -3,13 +3,23 @@
 import { useEffect, useState } from "react";
 import { Video } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
-import { ZOOM_LINK_LEAD_MINUTES, MAX_SCHEDULABLE_TIMER_MS } from "@/lib/utils";
+import { ZOOM_LINK_LEAD_MINUTES, isZoomLinkActive } from "@/lib/utils";
+
+// How often a waiting button re-checks the clock.
+const RECHECK_MS = 15_000;
 
 // Renders the Zoom join/start link as a real link once active, or a
-// disabled placeholder before that — matching whatever the server decided
-// at render time (`initialActive`), then flips live in the browser at the
-// exact activation instant with no page refresh needed, for waits under
-// MAX_SCHEDULABLE_TIMER_MS.
+// disabled placeholder before that — starting from what the server decided
+// at render time (`initialActive`), then turning on in the browser once the
+// activation time comes, with no page refresh needed.
+//
+// It re-checks the clock every few seconds and the moment the page is shown
+// again (switching back to the tab or app, unlocking the phone), instead of
+// one long timer: a parent who confirmed the night before and came back to
+// the same open page at slot time used to find the button still greyed out,
+// because a timer was only set when activation was under 12 hours away, and
+// phones pause timers on pages in the background anyway. Once on, it stays
+// on until the page is reloaded.
 export function ZoomLinkGate({
   startsAt,
   endsAt,
@@ -31,20 +41,25 @@ export function ZoomLinkGate({
 
   useEffect(() => {
     if (active) return;
-    // Already past the slot's end — nothing to schedule, this one just stays
-    // inactive. Without this check, a slot with initialActive=false *because*
-    // it's over would still compute a start-based delay of "already past" below
-    // and wrongly flip itself back on.
+    // Already past the slot's end — this one just stays inactive.
     if (endsAt && Date.now() > new Date(endsAt).getTime()) return;
-    const activationMs = new Date(startsAt).getTime() - ZOOM_LINK_LEAD_MINUTES * 60_000;
-    const delay = activationMs - Date.now();
-    if (delay <= 0) {
-      setActive(true);
-      return;
-    }
-    if (delay > MAX_SCHEDULABLE_TIMER_MS) return;
-    const timer = setTimeout(() => setActive(true), delay);
-    return () => clearTimeout(timer);
+    const check = () => {
+      if (isZoomLinkActive(startsAt, endsAt)) setActive(true);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") check();
+    };
+    check();
+    const timer = setInterval(check, RECHECK_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", check);
+    window.addEventListener("pageshow", check); // restored from the back/forward cache
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", check);
+      window.removeEventListener("pageshow", check);
+    };
   }, [active, startsAt, endsAt]);
 
   if (active) {

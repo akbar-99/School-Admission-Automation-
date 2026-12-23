@@ -640,7 +640,7 @@ async function Content({
                   href={slot.zoom_join_url}
                   label="Join the Zoom assessment"
                   initialActive={isZoomLinkActive(slot.starts_at, slot.ends_at)}
-                  inactiveHint={`The join link becomes active ${ZOOM_LINK_LEAD_MINUTES} minutes before your slot.`}
+                  inactiveHint={`The join link turns on ${ZOOM_LINK_LEAD_MINUTES} minutes before your slot. If it's still grey then, refresh this page.`}
                 >
                   {slot.zoom_passcode && (
                     <div className="text-xs text-muted-foreground">

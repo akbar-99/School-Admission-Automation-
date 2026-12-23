@@ -179,11 +179,32 @@ export function LiveAlerts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey]);
 
+  // Bumped when the page is shown again and once an hour, so the timers
+  // below are planned afresh: a page opened the night before (alert more
+  // than MAX_SCHEDULABLE_TIMER_MS away, so no timer) still pops its
+  // reminder the next day, and a timer a phone paused in the background is
+  // replaced on return.
+  const [wake, setWake] = useState(0);
+  useEffect(() => {
+    if (scheduledAlerts.length === 0) return;
+    const bump = () => setWake((n) => n + 1);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") bump();
+    };
+    const hourly = setInterval(bump, 60 * 60 * 1000);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", bump);
+    return () => {
+      clearInterval(hourly);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", bump);
+    };
+  }, [scheduledAlerts.length]);
+
   // Forward-looking timers: schedule each not-yet-seen alert to pop at its
   // own instant. Skips anything already past (nothing to catch up on for a
   // reminder) or further out than MAX_SCHEDULABLE_TIMER_MS (setTimeout fires
-  // immediately past its ~24.8-day 32-bit limit — a page realistically won't
-  // stay open that long anyway; a later page load re-schedules correctly).
+  // immediately past its ~24.8-day 32-bit limit); `wake` re-plans them.
   useEffect(() => {
     if (scheduledAlerts.length === 0) return;
     const seen = loadSeen(storageKey);
@@ -199,7 +220,7 @@ export function LiveAlerts({
       timers.forEach(clearTimeout);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [storageKey, scheduledAlerts]);
+  }, [storageKey, scheduledAlerts, wake]);
 
   if (toasts.length === 0) return null;
 
