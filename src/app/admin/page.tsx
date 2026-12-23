@@ -135,35 +135,58 @@ function ApplicationsTableSkeleton() {
   );
 }
 
+interface NeedsAdminRow {
+  id: string;
+  grade_applying: string | null;
+  category: string | null;
+  parents: { full_name: string } | null;
+  students: { full_name: string } | null;
+}
+
 // Stat cards, the funnel/trend charts, and the manual-seat-allocation queue
-// — all derived from the same "whole account" pull of recent applications,
-// independent of whatever filter is applied to the Applications table below
-// (otherwise filtering to e.g. "Enrolled" would make "Needs admin" silently
-// show a stale/wrong count).
+// — all for the whole account, independent of whatever filter is applied to
+// the Applications table below (otherwise filtering to e.g. "Enrolled" would
+// make "Needs admin" silently show a stale/wrong count).
 async function OverviewStatsSection() {
   const admin = createSupabaseAdminClient();
-  // One round-trip instead of two separate selects — see admin_overview_data
-  // in 0038_admin_overview_rpc.sql. Cross-region latency to the database
-  // makes every extra round-trip here directly add to page-load time.
-  const { data } = await admin.rpc("admin_overview_data", { p_limit: 300, p_chart_limit: 2000 });
-  const result = data as {
-    overview_rows: unknown[];
+  // The cards are exact database counts, not a count of some fetched list:
+  // they used to count the newest 300 applications only, so the total stuck
+  // at 300 and older enrolled/awaiting ones dropped out of the other cards.
+  // Everything runs in parallel, so the page still waits for about one
+  // round-trip — cross-region latency to the database makes every extra
+  // sequential round-trip here add directly to page-load time.
+  const applications = () => admin.from("applications").select("id", { count: "exact", head: true });
+  const [overview, total, enrolled, awaitingPayment, needsAdminRes, formSubmitted] = await Promise.all([
+    // Only the chart rows are used from here (p_limit 0 skips the list).
+    // They come oldest first, so the cap must stay above the number of
+    // applications or the newest would drop out of the charts.
+    admin.rpc("admin_overview_data", { p_limit: 0, p_chart_limit: 20000 }),
+    applications(),
+    applications().eq("status", "ENROLLED").is("withdrawn_at", null),
+    applications().in("status", ["AGREEMENT_SENT", "PAYMENT_PENDING"]),
+    admin
+      .from("applications")
+      .select("id, grade_applying, category, parents(full_name), students(full_name)", { count: "exact" })
+      .eq("status", "NEEDS_ADMIN")
+      .order("created_at", { ascending: false }),
+    // Same count as /api/admin/pending-requests, which the alert polls.
+    admin.from("applications").select("grade_applying").eq("status", "FORM_SUBMITTED"),
+  ]);
+  const result = overview.data as {
     chart_rows: { status: AppStatus; created_at: string; withdrawn_at: string | null; withdrawal_type: WithdrawalType | null }[];
   } | null;
-  const allRows = (result?.overview_rows ?? []) as unknown as Row[];
   const chartRows = result?.chart_rows ?? [];
 
-  const stat = (pred: (r: Row) => boolean) => allRows.filter(pred).length;
+  // A failed count shows "—" rather than a wrong 0.
+  const exact = (r: { count: number | null; error: unknown }) => (r.error ? null : r.count ?? 0);
   const stats = [
-    { label: "Total applications", value: allRows.length },
-    { label: "Enrolled", value: stat((r) => r.status === "ENROLLED" && !r.withdrawn_at) },
-    { label: "Awaiting payment", value: stat((r) => r.status === "AGREEMENT_SENT" || r.status === "PAYMENT_PENDING") },
-    { label: "Needs admin", value: stat((r) => r.status === "NEEDS_ADMIN") },
+    { label: "Total applications", value: exact(total) },
+    { label: "Enrolled", value: exact(enrolled) },
+    { label: "Awaiting payment", value: exact(awaitingPayment) },
+    { label: "Needs admin", value: exact(needsAdminRes) },
   ];
-  const needsAdmin = allRows.filter((r) => r.status === "NEEDS_ADMIN");
-  const pendingRequests = allRows.filter(
-    (r) => r.status === "FORM_SUBMITTED" && needsAssessment(r.grade_applying ?? ""),
-  ).length;
+  const needsAdmin = (needsAdminRes.data ?? []) as unknown as NeedsAdminRow[];
+  const pendingRequests = (formSubmitted.data ?? []).filter((r) => needsAssessment(r.grade_applying ?? "")).length;
 
   return (
     <>
@@ -172,7 +195,7 @@ async function OverviewStatsSection() {
         {stats.map((s) => (
           <Card key={s.label}>
             <CardContent className="pt-6">
-              <div className="text-3xl font-bold">{s.value}</div>
+              <div className="text-3xl font-bold">{s.value ?? "—"}</div>
               <div className="text-sm text-muted-foreground">{s.label}</div>
             </CardContent>
           </Card>
