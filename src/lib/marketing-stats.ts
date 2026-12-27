@@ -79,10 +79,6 @@ export function computeMarketingStatsByCreator(
   return byCreator;
 }
 
-export function conversionLabel(stats: MarketingFunnelStats): string {
-  return stats.leads > 0 ? `${((stats.enrolled / stats.leads) * 100).toFixed(1)}%` : "—";
-}
-
 // ---------------------------------------------------------------------------
 // COO cross-team dashboard — a finer-grained, drill-down-capable breakdown of
 // the same underlying applications, kept cumulative (same convention as

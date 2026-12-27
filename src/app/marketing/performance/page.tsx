@@ -8,7 +8,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { computeMarketingStatsByCreator, conversionLabel, EMPTY_MARKETING_STATS } from "@/lib/marketing-stats";
+import { computeMarketingStatsByCreator, EMPTY_MARKETING_STATS, REACHED_PAYMENT } from "@/lib/marketing-stats";
+import { SourceLegend, SourceTable, percent } from "@/components/source-table";
+import { computeMemberSources } from "@/lib/member-sources";
 import type { AppStatus, WithdrawalType } from "@/lib/types";
 
 function isoDate(d: Date): string {
@@ -123,7 +125,7 @@ async function PerformanceBody({ from, to }: { from?: string; to?: string }) {
   // same as the leads page and the admin-wide performance report.
   let query = admin
     .from("applications")
-    .select("id, status, created_at, withdrawn_at, withdrawal_type, payments(amount, status)")
+    .select("id, status, created_at, lead_source, withdrawn_at, withdrawal_type, payments(amount, status)")
     .eq("created_by", profile.id);
   if (from) query = query.gte("created_at", `${from}T00:00:00`);
   if (to) query = query.lte("created_at", `${to}T23:59:59`);
@@ -134,6 +136,7 @@ async function PerformanceBody({ from, to }: { from?: string; to?: string }) {
   const rows = ((appsData ?? []) as unknown as {
     status: AppStatus;
     created_at: string;
+    lead_source: string | null;
     withdrawn_at: string | null;
     withdrawal_type: WithdrawalType | null;
     payments: { amount: number; status: string }[] | null;
@@ -141,7 +144,12 @@ async function PerformanceBody({ from, to }: { from?: string; to?: string }) {
 
   const statsByCreator = computeMarketingStatsByCreator(rows);
   const s = statsByCreator.get(profile.id) ?? EMPTY_MARKETING_STATS;
-  const conversion = conversionLabel(s);
+  // Same "admission completed" rule as the Team dashboard (paid and not
+  // withdrawn — see computeCooStatsByCreator), so staff and the COO always
+  // see the same conversion rate.
+  const admitted = rows.filter((r) => REACHED_PAYMENT.has(r.status) && !r.withdrawn_at);
+  const conversion = percent(admitted.length, s.leads);
+  const sources = computeMemberSources(rows, admitted);
 
   return (
     <>
@@ -154,8 +162,8 @@ async function PerformanceBody({ from, to }: { from?: string; to?: string }) {
         </Card>
         <Card>
           <CardContent className="py-5">
-            <div className="text-sm text-muted-foreground">Enrolled</div>
-            <div className="font-display text-2xl font-semibold">{s.enrolled}</div>
+            <div className="text-sm text-muted-foreground">Admitted</div>
+            <div className="font-display text-2xl font-semibold">{admitted.length}</div>
           </CardContent>
         </Card>
         <Card>
@@ -189,6 +197,22 @@ async function PerformanceBody({ from, to }: { from?: string; to?: string }) {
           </div>
         </CardContent>
       </Card>
+
+      {s.leads > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Your leads by source</CardTitle>
+            <CardDescription>
+              Where your own leads came from, and how many from each source were admitted
+              (paid and not withdrawn), for the selected range.
+            </CardDescription>
+            <SourceLegend convertedLabel="Admitted" whose="your" />
+          </CardHeader>
+          <CardContent>
+            <SourceTable sources={sources} convertedLabel="Admitted" owner="you" />
+          </CardContent>
+        </Card>
+      )}
 
       {s.leads === 0 ? (
         <Card>

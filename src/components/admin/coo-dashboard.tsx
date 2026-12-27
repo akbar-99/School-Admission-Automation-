@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpDown, ArrowUp, ArrowDown, Crown, X } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime, formatINR } from "@/lib/utils";
@@ -10,6 +10,8 @@ import { STATUS_LABEL, type AppStatus, type WithdrawalType } from "@/lib/types";
 import { SourceIcon } from "@/components/icons/lead-source-icons";
 import { WithdrawalBadge } from "@/components/withdrawal-badge";
 import { Sparkline } from "@/components/charts/sparkline";
+import { MemberConversion } from "@/components/admin/member-conversion";
+import { computeMemberSources, sourceKey } from "@/lib/member-sources";
 import { LeadTemperatureBadge } from "@/components/lead-temperature-badge";
 import type { CooBucket, CooFunnelStats, CooStatsRow, TemperatureStats, WithdrawalStats } from "@/lib/marketing-stats";
 import type { Temperature } from "@/lib/lead-scoring";
@@ -128,7 +130,7 @@ export function CooDashboard({
   const totalSourceCount = sourceBreakdown.reduce((n, s) => n + s.count, 0);
   const [sortKey, setSortKey] = useState<SortKey>("conversion");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [modal, setModal] = useState<{ name: string; bucket: CooBucket } | null>(null);
+  const [modal, setModal] = useState<{ name: string; bucket: CooBucket; source?: string } | null>(null);
 
   const sorted = useMemo(() => {
     const copy = [...staff];
@@ -156,11 +158,12 @@ export function CooDashboard({
   }
 
   const activeStaff = modal ? staff.find((s) => s.name === modal.name) : null;
-  const modalRows = activeStaff && modal ? activeStaff.rows[modal.bucket] : [];
-
-  const topValue = Math.max(0, ...staff.map((s) => conversionValue(s.stats)));
-  const isTop = (st: CooFunnelStats) => topValue > 0 && conversionValue(st) === topValue;
-  const maxConversion = Math.max(1, ...staff.map((s) => Math.max(0, conversionValue(s.stats))));
+  // Opened from a member's source row: only that source's students.
+  const modalRows =
+    activeStaff && modal
+      ? activeStaff.rows[modal.bucket].filter((r) => !modal.source || sourceKey(r.lead_source) === modal.source)
+      : [];
+  const modalSourceLabel = modal?.source ? computeMemberSources(modalRows, [])[0]?.label : null;
 
   return (
     <div className="space-y-6">
@@ -316,48 +319,11 @@ export function CooDashboard({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Conversion rate by team member</CardTitle>
-          <CardDescription>Admission completed ÷ total enquiries handled, for the selected range.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {staff.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No marketing staff yet.</p>
-          ) : (
-            [...staff]
-              // Tied conversion rates (0.0% is common while most of a team's
-              // enquiries are still in progress) fall back to who's handled
-              // more enquiries — otherwise ties just keep whatever order the
-              // staff list happened to come in, which reads as arbitrary.
-              .sort((a, b) => conversionValue(b.stats) - conversionValue(a.stats) || b.stats.enquiries - a.stats.enquiries)
-              .map((s, i) => {
-                const value = Math.max(0, conversionValue(s.stats));
-                const pct = Math.round((value / maxConversion) * 100);
-                return (
-                  <div key={s.id} className="flex items-center gap-3">
-                    <div className="flex w-36 shrink-0 items-center gap-1.5 truncate text-sm font-medium">
-                      {isTop(s.stats) && <Crown className="size-4 shrink-0 fill-amber-400 text-amber-500" aria-label="Top performer" />}
-                      <span className={isTop(s.stats) ? "truncate font-semibold text-amber-600" : "truncate"}>{s.name}</span>
-                    </div>
-                    <div className="h-6 flex-1 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{ width: `${pct}%`, backgroundColor: isTop(s.stats) ? "#f59e0b" : PALETTE[i % PALETTE.length] }}
-                      />
-                    </div>
-                    <div className="w-40 shrink-0 text-right text-sm tabular-nums">
-                      <span className="font-medium">{conversionLabel(s.stats)}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {s.stats.admissionCompleted} of {s.stats.enquiries} admitted
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-          )}
-        </CardContent>
-      </Card>
+      <MemberConversion
+        staff={staff}
+        rangeQuery={rangeQuery}
+        onSelect={(name, bucket, source) => setModal({ name, bucket, source })}
+      />
 
       <Card>
         <CardHeader>
@@ -476,7 +442,10 @@ export function CooDashboard({
                 <div className="font-display text-lg font-semibold">
                   {COLUMNS.find((c) => c.key === modal.bucket)?.label}
                 </div>
-                <div className="text-sm text-muted-foreground">{modal.name}</div>
+                <div className="text-sm text-muted-foreground">
+                  {modal.name}
+                  {modalSourceLabel && ` · ${modalSourceLabel}`}
+                </div>
               </div>
               <button
                 type="button"
