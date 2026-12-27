@@ -10,8 +10,7 @@ import { STATUS_LABEL, type AppStatus, type WithdrawalType } from "@/lib/types";
 import { SourceIcon } from "@/components/icons/lead-source-icons";
 import { WithdrawalBadge } from "@/components/withdrawal-badge";
 import { Sparkline } from "@/components/charts/sparkline";
-import { MemberConversion } from "@/components/admin/member-conversion";
-import { computeMemberSources, sourceKey } from "@/lib/member-sources";
+import { MemberConversion, type MemberFilter } from "@/components/admin/member-conversion";
 import { LeadTemperatureBadge } from "@/components/lead-temperature-badge";
 import type { CooBucket, CooFunnelStats, CooStatsRow, TemperatureStats, WithdrawalStats } from "@/lib/marketing-stats";
 import type { Temperature } from "@/lib/lead-scoring";
@@ -130,7 +129,7 @@ export function CooDashboard({
   const totalSourceCount = sourceBreakdown.reduce((n, s) => n + s.count, 0);
   const [sortKey, setSortKey] = useState<SortKey>("conversion");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [modal, setModal] = useState<{ name: string; bucket: CooBucket; source?: string } | null>(null);
+  const [modal, setModal] = useState<{ name: string; bucket: CooBucket; filter?: MemberFilter } | null>(null);
 
   const sorted = useMemo(() => {
     const copy = [...staff];
@@ -158,12 +157,11 @@ export function CooDashboard({
   }
 
   const activeStaff = modal ? staff.find((s) => s.name === modal.name) : null;
-  // Opened from a member's source row: only that source's students.
+  // Opened from a row of a member's card: only that row's students.
   const modalRows =
     activeStaff && modal
-      ? activeStaff.rows[modal.bucket].filter((r) => !modal.source || sourceKey(r.lead_source) === modal.source)
+      ? activeStaff.rows[modal.bucket].filter((r) => !modal.filter || modal.filter.matches(r))
       : [];
-  const modalSourceLabel = modal?.source ? computeMemberSources(modalRows, [])[0]?.label : null;
 
   return (
     <div className="space-y-6">
@@ -322,7 +320,7 @@ export function CooDashboard({
       <MemberConversion
         staff={staff}
         rangeQuery={rangeQuery}
-        onSelect={(name, bucket, source) => setModal({ name, bucket, source })}
+        onSelect={(name, bucket, filter) => setModal({ name, bucket, filter })}
       />
 
       <Card>
@@ -444,7 +442,7 @@ export function CooDashboard({
                 </div>
                 <div className="text-sm text-muted-foreground">
                   {modal.name}
-                  {modalSourceLabel && ` · ${modalSourceLabel}`}
+                  {modal.filter && ` · ${modal.filter.label}`}
                 </div>
               </div>
               <button

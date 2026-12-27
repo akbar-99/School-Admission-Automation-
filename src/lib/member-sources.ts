@@ -1,6 +1,7 @@
+import { TEMPERATURE_LABEL, type Temperature } from "@/lib/lead-scoring";
 import { LEAD_SOURCES, LEAD_SOURCE_LABEL } from "@/lib/types";
 
-// One team member's leads split by source, with how many of each were
+// One team member's leads split by source or by temperature, with how many of each were
 // admitted. Kept out of marketing-stats.ts because that module is
 // server-only and the Team dashboard computes this in the browser.
 
@@ -41,4 +42,31 @@ export function computeMemberSources(
   return [...bySource.values()].sort(
     (a, b) => b.leads - a.leads || b.admitted - a.admitted || a.label.localeCompare(b.label),
   );
+}
+
+interface TemperatureRow {
+  lead_temperature?: Temperature | null;
+  lead_temperature_override?: Temperature | null;
+}
+
+export const NOT_SCORED = "NOT_SCORED";
+
+// A counselor's manual override wins over the computed score, as everywhere else.
+export function temperatureKey(row: TemperatureRow): Temperature | typeof NOT_SCORED {
+  return row.lead_temperature_override ?? row.lead_temperature ?? NOT_SCORED;
+}
+
+// Same shape and rules as computeMemberSources. Hot, Warm and Cold are always
+// listed, even at 0; unscored leads get their own line when there are any, so
+// the lines still add up to the member's headline numbers.
+export function computeMemberTemperatures(enquiries: TemperatureRow[], admitted: TemperatureRow[]): MemberSource[] {
+  const count = (rows: TemperatureRow[], key: string) => rows.filter((r) => temperatureKey(r) === key).length;
+  return (["HOT", "WARM", "COLD", NOT_SCORED] as const)
+    .map((key) => ({
+      source: key,
+      label: key === NOT_SCORED ? "Not scored" : TEMPERATURE_LABEL[key],
+      leads: count(enquiries, key),
+      admitted: count(admitted, key),
+    }))
+    .filter((t) => t.source !== NOT_SCORED || t.leads > 0);
 }

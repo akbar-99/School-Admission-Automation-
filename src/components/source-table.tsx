@@ -3,7 +3,8 @@ import type { MemberSource } from "@/lib/member-sources";
 
 // One person's leads by source — shared by the Team dashboard's member cards
 // and each marketing user's own "Your performance" page. `convertedLabel`
-// names what counts as converted.
+// names what counts as converted. The member cards also use it for leads by
+// temperature, with their own `heading` and `renderIcon`.
 
 export function percent(part: number, whole: number): string {
   return whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : "—";
@@ -27,13 +28,17 @@ export function SourceTable({
   sources,
   convertedLabel,
   owner,
+  heading = "Source",
+  renderIcon = (s) => <SourceIcon source={s.source} className="size-4 shrink-0" />,
   onSelect,
 }: {
   sources: MemberSource[];
   convertedLabel: string;
   owner: string;
+  heading?: string;
+  renderIcon?: (row: MemberSource) => React.ReactNode;
   // Client callers only: makes the counts clickable.
-  onSelect?: (kind: "leads" | "admitted", source: string) => void;
+  onSelect?: (kind: "leads" | "admitted", row: MemberSource) => void;
 }) {
   const total = sources.reduce((n, s) => n + s.leads, 0);
   const count = (s: MemberSource, kind: "leads" | "admitted") => {
@@ -46,7 +51,7 @@ export function SourceTable({
         type="button"
         className="-mr-1.5 rounded-md px-1.5 py-0.5 font-medium tabular-nums underline-offset-2 hover:bg-secondary hover:underline"
         aria-label={`${value} ${kind === "leads" ? "leads" : convertedLabel.toLowerCase()} from ${s.label} for ${owner}`}
-        onClick={() => onSelect(kind, s.source)}
+        onClick={() => onSelect(kind, s)}
       >
         {value}
       </button>
@@ -58,7 +63,7 @@ export function SourceTable({
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border text-xs text-muted-foreground">
-            <th className="w-32 py-1.5 text-left font-medium">Source</th>
+            <th className="w-32 py-1.5 text-left font-medium">{heading}</th>
             <th className="py-1.5 text-left font-medium">
               Share<span className="hidden sm:inline"> of leads</span>
             </th>
@@ -78,7 +83,7 @@ export function SourceTable({
               >
                 <th scope="row" className="py-1.5 text-left font-medium">
                   <span className="flex items-center gap-1.5 whitespace-nowrap">
-                    <SourceIcon source={s.source} className="size-4 shrink-0" />
+                    {renderIcon(s)}
                     {s.label}
                   </span>
                 </th>
@@ -90,11 +95,14 @@ export function SourceTable({
                         className="h-full overflow-hidden rounded-r bg-primary/30"
                         style={{ width: `${(s.leads / total) * 100}%` }}
                       >
-                        <div className="h-full bg-primary" style={{ width: `${(s.admitted / s.leads) * 100}%` }} />
+                        <div
+                          className="h-full bg-primary"
+                          style={{ width: `${s.leads > 0 ? (s.admitted / s.leads) * 100 : 0}%` }}
+                        />
                       </div>
                     </div>
                     <span className="w-9 shrink-0 text-xs tabular-nums text-muted-foreground sm:text-right">
-                      {share === 0 ? "<1" : share}%
+                      {share === 0 && s.leads > 0 ? "<1" : share}%
                     </span>
                   </div>
                 </td>

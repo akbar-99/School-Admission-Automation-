@@ -4,7 +4,13 @@ import Link from "next/link";
 import { Crown } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { SourceLegend, SourceTable, percent } from "@/components/source-table";
-import { computeMemberSources } from "@/lib/member-sources";
+import {
+  computeMemberSources,
+  computeMemberTemperatures,
+  sourceKey,
+  temperatureKey,
+  type MemberSource,
+} from "@/lib/member-sources";
 import type { CooBucket, CooFunnelStats, CooStatsRow } from "@/lib/marketing-stats";
 
 interface Member {
@@ -14,6 +20,18 @@ interface Member {
   rows: Record<CooBucket, CooStatsRow[]>;
 }
 
+// Narrows a member's bucket to one source or temperature row of their card.
+export interface MemberFilter {
+  label: string;
+  matches: (row: CooStatsRow) => boolean;
+}
+
+const TEMPERATURE_DOT: Record<string, string> = {
+  HOT: "bg-destructive",
+  WARM: "bg-warning",
+  COLD: "bg-primary",
+};
+
 export function MemberConversion({
   staff,
   rangeQuery,
@@ -21,7 +39,7 @@ export function MemberConversion({
 }: {
   staff: Member[];
   rangeQuery: string;
-  onSelect: (memberName: string, bucket: CooBucket, source: string) => void;
+  onSelect: (memberName: string, bucket: CooBucket, filter: MemberFilter) => void;
 }) {
   const rate = (m: Member) => m.stats.admissionCompleted / Math.max(1, m.stats.enquiries);
   const active = staff
@@ -37,8 +55,8 @@ export function MemberConversion({
       <CardHeader>
         <CardTitle>Conversion rate by team member</CardTitle>
         <CardDescription>
-          Admission completed ÷ total enquiries handled, with each person&apos;s own leads by source, for the
-          selected range. Click a number to see the students behind it.
+          Admission completed ÷ total enquiries handled, with each person&apos;s own leads by source and by lead temperature,
+          for the selected range. Click a number to see the students behind it.
         </CardDescription>
         {active.length > 0 && <SourceLegend convertedLabel="Admitted" whose="that person's" />}
       </CardHeader>
@@ -51,6 +69,8 @@ export function MemberConversion({
           {active.map((m) => {
             const { enquiries, admissionCompleted } = m.stats;
             const isTop = topRate > 0 && rate(m) === topRate;
+            const select = (kind: "leads" | "admitted", filter: MemberFilter) =>
+              onSelect(m.name, kind === "leads" ? "enquiries" : "admissionCompleted", filter);
             return (
               <section key={m.id} aria-label={m.name} className="min-w-0 rounded-xl border border-border p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -70,13 +90,27 @@ export function MemberConversion({
                   </div>
                 </div>
 
-                <div className="mt-3">
+                <div className="mt-3 space-y-4">
                   <SourceTable
                     sources={computeMemberSources(m.rows.enquiries, m.rows.admissionCompleted)}
                     convertedLabel="Admitted"
                     owner={m.name}
-                    onSelect={(kind, source) =>
-                      onSelect(m.name, kind === "leads" ? "enquiries" : "admissionCompleted", source)
+                    onSelect={(kind, s) =>
+                      select(kind, { label: s.label, matches: (r) => sourceKey(r.lead_source) === s.source })
+                    }
+                  />
+                  <SourceTable
+                    sources={computeMemberTemperatures(m.rows.enquiries, m.rows.admissionCompleted)}
+                    heading="Temperature"
+                    renderIcon={(t: MemberSource) => (
+                      <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+                        <span className={`size-2.5 rounded-full ${TEMPERATURE_DOT[t.source] ?? "bg-border"}`} />
+                      </span>
+                    )}
+                    convertedLabel="Admitted"
+                    owner={m.name}
+                    onSelect={(kind, t) =>
+                      select(kind, { label: t.label, matches: (r) => temperatureKey(r) === t.source })
                     }
                   />
                 </div>
