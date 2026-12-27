@@ -2,7 +2,8 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { formatDateTime } from "@/lib/utils";
-import { syncBroadwayNow, retryBroadwayAdmission, sendAllSectionsToBroadway } from "./actions";
+import { syncBroadwayNow, retryBroadwayAdmission, sendAllSectionsToBroadway, sendDocumentsToBroadwayNow } from "./actions";
+import { documentsOverview } from "@/lib/broadway-documents";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Alert } from "@/components/ui/alert";
@@ -260,7 +261,7 @@ function BroadwayBodySkeleton() {
 async function BroadwayBody() {
   const admin = createSupabaseAdminClient();
 
-  const [{ data: classRows }, { data: attentionRows }] = await Promise.all([
+  const [{ data: classRows }, { data: attentionRows }, docRows] = await Promise.all([
     admin
       .from("broadway_classes")
       .select("id, name, curriculum, grade_label, this_year_seats_left, next_year_seats_left, synced_at")
@@ -276,10 +277,15 @@ async function BroadwayBody() {
       // Broadway until they're brought back.
       .is("on_hold_at", null)
       .order("created_at", { ascending: false }),
+    documentsOverview(),
   ]);
 
   const classes = (classRows ?? []) as BroadwayClassRow[];
   const attention = (attentionRows ?? []) as unknown as NeedsAttentionRow[];
+  const docsSent = docRows.filter((r) => r.state === "sent").length;
+  const docsFailed = docRows.filter((r) => r.state === "failed").length;
+  const docsWaiting = docRows.length - docsSent - docsFailed;
+  const docsAttention = docRows.filter((r) => r.attention.length > 0);
 
   return (
     <>
@@ -402,6 +408,52 @@ async function BroadwayBody() {
                 </TBody>
               </Table>
             </>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Photos and birth certificates</CardTitle>
+          <CardDescription>
+            Each enrolled student&apos;s photo (as their profile photo) and birth certificate go to Broadway
+            after their admission does. Broadway keeps a photo or birth certificate the school or the family
+            already set there. The Passport/Aadhaar stays here.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap gap-2 text-sm">
+            <Badge tone="success">{docsSent} in Broadway</Badge>
+            <Badge tone={docsWaiting ? "warning" : "neutral"}>{docsWaiting} not sent yet</Badge>
+            {docsFailed > 0 && <Badge tone="danger">{docsFailed} failed</Badge>}
+          </div>
+          <form action={sendDocumentsToBroadwayNow}>
+            <SubmitButton pendingText="Sending documents…" disabled={docsWaiting + docsFailed === 0}>
+              Send documents to Broadway
+            </SubmitButton>
+          </form>
+          {docsAttention.length > 0 && (
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Student</TH>
+                  <TH>Admission no.</TH>
+                  <TH>To do in Broadway</TH>
+                </TR>
+              </THead>
+              <TBody>
+                {docsAttention.map((r) => (
+                  <TR key={r.applicationId}>
+                    <TD className="font-medium">{r.studentName}</TD>
+                    <TD className="font-mono text-xs">{r.admissionNumber ?? "—"}</TD>
+                    <TD className="text-sm">
+                      {r.state === "failed" && <Badge tone="danger" className="mr-2">Failed</Badge>}
+                      {r.attention.join(" · ")}
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
           )}
         </CardContent>
       </Card>

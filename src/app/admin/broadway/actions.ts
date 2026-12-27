@@ -6,6 +6,7 @@ import { requireRole } from "@/lib/auth";
 import { syncBroadwayClasses, syncBroadwayStudents } from "@/lib/broadway";
 import { retryBroadwaySync, pushAllSectionsToBroadway } from "@/lib/workflow";
 import { logAudit } from "@/lib/audit";
+import { sendPendingDocumentsToBroadway } from "@/lib/broadway-documents";
 
 function back(msg?: string, type: "error" | "ok" = "ok"): never {
   redirect("/admin/broadway" + (msg ? `?${type}=${encodeURIComponent(msg)}` : ""));
@@ -80,5 +81,33 @@ export async function sendAllSectionsToBroadway() {
     result.sent === 0
       ? "No sections have a Broadway class name set yet — add one under Admin → Sections first."
       : `Sent ${result.sent} section(s): ${result.synced} synced, ${result.failed} failed.`,
+  );
+}
+
+// Admin-only: send the photo and birth certificate of every student in
+// Broadway whose documents aren't there yet (or failed last time) — the
+// first time for students enrolled before this existed, and the retry.
+export async function sendDocumentsToBroadwayNow() {
+  const { profile } = await requireRole(["admin", "coo"]);
+  const result = await sendPendingDocumentsToBroadway();
+
+  await logAudit({
+    actorId: profile.id,
+    actorRole: profile.role,
+    action: "broadway.bulk_documents_send",
+    entity: "system",
+    details: result,
+  });
+
+  revalidatePath("/admin/broadway");
+  const total = result.sent + result.failed + result.skipped;
+  back(
+    total === 0
+      ? "Every student's documents are already in Broadway."
+      : `Documents sent for ${result.sent} student(s)` +
+          (result.failed ? `, ${result.failed} failed — see the list below` : "") +
+          (result.skipped ? `, ${result.skipped} had nothing to send` : "") +
+          ".",
+    result.failed ? "error" : "ok",
   );
 }

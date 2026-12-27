@@ -242,6 +242,59 @@ The answer has one result for each admission sent, in the same order:
 
 The tracker can change or cancel only students it sent itself. Any other student returns `403`.
 
+## `POST /files`, then `POST /admissions/documents`: the photo and birth certificate
+
+After an admission is in Broadway, the tracker sends the student's **photo** and **birth certificate**:
+- The photo becomes the student's profile photo.
+- The birth certificate becomes their birth certificate record. Only the admin team, the COO, the MD and the class teacher see it, never families.
+- The Passport/Aadhaar is not sent.
+
+**1. Upload each file.** The body is the file itself, not JSON:
+
+```
+POST /files?purpose=photo&name=Photo%20-%20Riya%20Thomas.jpg
+Content-Type: image/jpeg
+<the file's bytes>
+```
+
+| `purpose` | File types | Largest |
+|---|---|---|
+| `photo` | JPEG, PNG or WebP | 2 MB |
+| `birth-certificate` | PDF, JPEG, PNG or WebP | 25 MB |
+
+- The answer is `{ "id": "f…", "name": "…", "type": "…", "size": 1234 }`.
+- Another file type returns `415`, an unknown `purpose` or an empty file `400`.
+- A file over the size limit is cut off part-way, so the answer may not arrive.
+- The tracker sends photos as Broadway's own photo upload makes them: a 320 × 320 JPEG, cropped square a little above centre. When the family uploaded the photo as a PDF, the tracker uses the picture inside it.
+
+**2. Attach them to the admission:**
+
+```json
+{ "id": "APP-2027-0153", "photo": "f-photo-id", "birthCertificate": ["f-cert-id"] }
+```
+
+- Send `photo`, `birthCertificate` (up to 4 files), or both.
+- Name the student by `id` (application id), `studentId` or `admissionNo`, as with the other calls.
+- Everything is checked before anything changes. A file must be one the tracker uploaded, for that purpose, and not on another student's record.
+
+The answer says what happened to each:
+
+```json
+{ "studentId": "stumv2q5qol6bf79d", "admissionNo": "1185", "photo": "set", "birthCertificate": "kept", "warnings": ["Riya Thomas already has a birth certificate uploaded in Broadway: it was kept"] }
+```
+
+| Value | Meaning |
+|---|---|
+| `set` | put on the record; there was none |
+| `replaced` | put in place of the one the tracker sent before; that file is deleted |
+| `unchanged` | the same file was sent again |
+| `kept` | the school or the family already set one in Broadway, so it stays, and the file just sent is deleted. A birth certificate the school changed (a page added) counts as the school's from then on |
+| `null` | not sent |
+
+- An unknown application returns `404`, a student not sent by the tracker `403`, and an anonymised record `409`.
+- A photo uploaded but never attached is deleted after a day; so is a birth certificate file.
+- The tracker keeps a note of the files it sent and doesn't send the same ones again. A file the family uploads again in the tracker is sent again.
+
 ## From the old ERP calls to the new ones
 
 | Old ERP call | Now |

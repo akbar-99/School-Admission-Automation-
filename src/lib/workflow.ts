@@ -19,6 +19,7 @@ import {
 import { academicYearLabel } from "@/lib/admission-hold";
 import { appendEnrollmentRow, relabelSectionTab, removeEnrollmentRow, sanitizeTabName } from "@/lib/google-sheets";
 import { needsAssessment } from "@/lib/assessment";
+import { scheduleDocumentsToBroadway } from "@/lib/broadway-documents";
 import { fetchSchoolLogo } from "@/lib/school-logo";
 import { fetchInstagramProfile } from "@/lib/instagram";
 import {
@@ -2286,6 +2287,10 @@ export async function syncEnrollmentToBroadway(app: Application, parent: Parent,
       entityId: app.id,
       details: { class_id: result.classId, status: result.status, warnings: result.warnings },
     });
+    // The photo and birth certificate follow once the response has gone
+    // (broadway-documents.ts) — enrolment never waits on file uploads, and
+    // a failure there is only logged and shown on Admin → Broadway.
+    scheduleDocumentsToBroadway(app.id);
 
     if (noSection) {
       await dispatch(

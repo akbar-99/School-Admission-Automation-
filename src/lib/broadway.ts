@@ -357,6 +357,87 @@ export async function sendBroadwayAdmission(
 }
 
 // ---------------------------------------------------------------------------
+// POST /files, then POST /admissions/documents — an admission's photo and
+// birth certificate. Each file is uploaded on its own (the body is the file
+// itself), then the documents call says which admission they go with.
+// Broadway never replaces a photo or certificate the school or the family
+// set there, only one the tracker sent before; a file uploaded but never
+// attached is deleted there after a day. Never throw.
+// ---------------------------------------------------------------------------
+const UPLOAD_TIMEOUT_MS = 60_000;
+
+export type BroadwayUploadPurpose = "photo" | "birth-certificate";
+
+export async function uploadBroadwayFile(input: {
+  purpose: BroadwayUploadPurpose;
+  name: string;
+  type: string;
+  data: Uint8Array;
+}): Promise<{ ok: true; id: string } | { ok: false; error: string }> {
+  if (!config.broadway.enabled) return { ok: false, error: "Broadway integration not configured" };
+  const params = new URLSearchParams({ purpose: input.purpose, name: input.name.slice(0, 120) });
+  try {
+    const res = await fetch(`${config.broadway.apiUrl}/files?${params.toString()}`, {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": input.type },
+      body: input.data as BodyInit,
+      signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
+    });
+    const text = await res.text();
+    let json: { id?: string; error?: string } | null = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      // not JSON — reported with the raw text below
+    }
+    if (!res.ok || !json?.id) {
+      return { ok: false, error: json?.error ?? `HTTP ${res.status}: ${text.slice(0, 200)}` };
+    }
+    return { ok: true, id: json.id };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+/** set: put on the record · replaced: in place of the tracker's earlier one · unchanged: the same again · kept: the school's or family's own in Broadway stays */
+export type BroadwayDocumentOutcome = "set" | "replaced" | "unchanged" | "kept";
+
+export type BroadwayDocumentsResult =
+  | {
+      ok: true;
+      studentId: string;
+      photo: BroadwayDocumentOutcome | null;
+      birthCertificate: BroadwayDocumentOutcome | null;
+      warnings: string[];
+    }
+  | { ok: false; status: number; error: string };
+
+export async function sendBroadwayDocuments(payload: {
+  id: string;
+  photo?: string;
+  birthCertificate?: string[];
+}): Promise<BroadwayDocumentsResult> {
+  if (!config.broadway.enabled) return { ok: false, status: 0, error: "Broadway integration not configured" };
+  const result = await broadwayFetch("/admissions/documents", { method: "POST", body: payload });
+  if ("error" in result) return { ok: false, status: 0, error: result.error };
+  if (!result.ok) return { ok: false, status: result.status, error: errorMessage(result) };
+  const body = result.json as {
+    studentId?: string;
+    photo?: BroadwayDocumentOutcome | null;
+    birthCertificate?: BroadwayDocumentOutcome | null;
+    warnings?: string[];
+  } | null;
+  if (!body?.studentId) return { ok: false, status: result.status, error: `Unexpected response: ${result.text}` };
+  return {
+    ok: true,
+    studentId: body.studentId,
+    photo: body.photo ?? null,
+    birthCertificate: body.birthCertificate ?? null,
+    warnings: body.warnings ?? [],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // POST /admissions/section — change (or, before joining, set) a student's
 // section.
 // ---------------------------------------------------------------------------
