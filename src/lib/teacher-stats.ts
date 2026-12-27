@@ -12,7 +12,7 @@ export interface TeacherSlotRow {
   application_id: string | null;
   claimed_by_teacher: boolean;
   unavailable_reported: boolean;
-  applications: { lead_student_name: string | null; students: { full_name: string } | null } | null;
+  applications: { lead_student_name: string | null; grade_applying?: string | null; students: { full_name: string } | null } | null;
 }
 
 export interface TeacherResultRow {

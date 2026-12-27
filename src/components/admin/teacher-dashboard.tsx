@@ -2,10 +2,12 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpDown, ArrowUp, ArrowDown, Crown, X } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/utils";
+import { TeacherCompletion } from "@/components/admin/teacher-completion";
+import { classKey } from "@/lib/teacher-classes";
 import type { TeacherBucket, TeacherFunnelStats, TeacherSlotRow } from "@/lib/teacher-stats";
 
 // Mirrors teacherCompletionValue/teacherCompletionLabel in lib/teacher-stats.ts
@@ -38,8 +40,6 @@ const COLUMNS: { key: TeacherBucket; label: string }[] = [
 
 type SortKey = TeacherBucket | "name" | "completion";
 
-const PALETTE = ["#1b7e9a", "#2f8f6b", "#c08a2d", "#94ac9f", "#c0392b", "#475569", "#7c5cbf", "#0f766e"];
-
 export function TeacherDashboard({
   teachers,
   totals,
@@ -54,7 +54,7 @@ export function TeacherDashboard({
   const rangeQuery = new URLSearchParams({ ...(from ? { from } : {}), ...(to ? { to } : {}) }).toString();
   const [sortKey, setSortKey] = useState<SortKey>("completion");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
-  const [modal, setModal] = useState<{ name: string; bucket: TeacherBucket } | null>(null);
+  const [modal, setModal] = useState<{ name: string; bucket: TeacherBucket; className?: string } | null>(null);
 
   const sorted = useMemo(() => {
     const copy = [...teachers];
@@ -82,11 +82,11 @@ export function TeacherDashboard({
   }
 
   const activeTeacher = modal ? teachers.find((t) => t.name === modal.name) : null;
-  const modalSlots = activeTeacher && modal ? activeTeacher.slots[modal.bucket] : [];
-
-  const topValue = Math.max(0, ...teachers.map((t) => completionValue(t.stats)));
-  const isTop = (st: TeacherFunnelStats) => topValue > 0 && completionValue(st) === topValue;
-  const maxCompletion = Math.max(1, ...teachers.map((t) => Math.max(0, completionValue(t.stats))));
+  // Opened from a teacher's class row: only that class's students.
+  const modalSlots =
+    activeTeacher && modal
+      ? activeTeacher.slots[modal.bucket].filter((s) => !modal.className || classKey(s) === modal.className)
+      : [];
 
   return (
     <div className="space-y-6">
@@ -101,44 +101,11 @@ export function TeacherDashboard({
         ))}
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Completion rate by teacher</CardTitle>
-          <CardDescription>Completed ÷ booked, for the selected range.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {teachers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No assessment teachers yet.</p>
-          ) : (
-            [...teachers]
-              .sort((a, b) => completionValue(b.stats) - completionValue(a.stats))
-              .map((t, i) => {
-                const value = Math.max(0, completionValue(t.stats));
-                const pct = Math.round((value / maxCompletion) * 100);
-                return (
-                  <div key={t.id} className="flex items-center gap-3">
-                    <div className="flex w-36 shrink-0 items-center gap-1.5 truncate text-sm font-medium">
-                      {isTop(t.stats) && <Crown className="size-4 shrink-0 fill-amber-400 text-amber-500" aria-label="Top performer" />}
-                      <span className={isTop(t.stats) ? "truncate font-semibold text-amber-600" : "truncate"}>{t.name}</span>
-                    </div>
-                    <div className="h-6 flex-1 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{ width: `${pct}%`, backgroundColor: isTop(t.stats) ? "#f59e0b" : PALETTE[i % PALETTE.length] }}
-                      />
-                    </div>
-                    <div className="w-40 shrink-0 text-right text-sm tabular-nums">
-                      <span className="font-medium">{completionLabel(t.stats)}</span>
-                      <span className="ml-2 text-xs text-muted-foreground">
-                        {t.stats.completed} of {t.stats.booked} done
-                      </span>
-                    </div>
-                  </div>
-                );
-              })
-          )}
-        </CardContent>
-      </Card>
+      <TeacherCompletion
+        teachers={teachers}
+        rangeQuery={rangeQuery}
+        onSelect={(name, bucket, className) => setModal({ name, bucket, className })}
+      />
 
       <Card>
         <CardHeader>
@@ -234,7 +201,10 @@ export function TeacherDashboard({
                 <div className="font-display text-lg font-semibold">
                   {COLUMNS.find((c) => c.key === modal.bucket)?.label}
                 </div>
-                <div className="text-sm text-muted-foreground">{modal.name}</div>
+                <div className="text-sm text-muted-foreground">
+                  {modal.name}
+                  {modal.className && ` · ${modal.className}`}
+                </div>
               </div>
               <button
                 type="button"

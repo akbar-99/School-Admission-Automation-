@@ -292,7 +292,7 @@ async function TeacherDashboardData({ from, to }: { from?: string; to?: string }
   let slotQuery = admin
     .from("assessment_slots")
     .select(
-      "id, teacher_id, starts_at, application_id, claimed_by_teacher, unavailable_reported, applications(lead_student_name, students(full_name))",
+      "id, teacher_id, starts_at, application_id, claimed_by_teacher, unavailable_reported, applications(lead_student_name, grade_applying, students(full_name))",
     )
     .not("teacher_id", "is", null);
   if (from) slotQuery = slotQuery.gte("starts_at", `${from}T00:00:00`);
