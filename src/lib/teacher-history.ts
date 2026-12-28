@@ -3,7 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { config } from "@/lib/config";
 import { zonedYMD } from "@/lib/utils";
 import { inPeriod, parsePeriod, periodRange, type HistoryPeriod, type PeriodRange } from "@/lib/history-period";
-import type { SubjectResult } from "@/lib/types";
+import type { AssessmentOutcome, SubjectResult } from "@/lib/types";
 
 // One teacher's conducted assessments for the chosen day / week / month —
 // shared by the Assessment history page and its PDF download, so both
@@ -11,7 +11,7 @@ import type { SubjectResult } from "@/lib/types";
 
 export interface TeacherHistoryRow {
   id: string;
-  outcome: "PASS" | "FAIL";
+  outcome: AssessmentOutcome;
   remarks: string | null;
   subjects: SubjectResult[] | null;
   created_at: string;

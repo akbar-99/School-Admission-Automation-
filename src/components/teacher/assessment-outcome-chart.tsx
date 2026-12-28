@@ -2,11 +2,12 @@
 // admin charts — themed to the same brand palette (success green / danger
 // red), native <title> tooltips, no client JS.
 
-export function AssessmentOutcomeChart({ pass, fail }: { pass: number; fail: number }) {
-  const total = pass + fail;
+export function AssessmentOutcomeChart({ pass, fail, hold }: { pass: number; fail: number; hold: number }) {
+  const total = pass + fail + hold;
   const segments = [
     { key: "pass", label: "Eligible", count: pass, color: "#2f8f6b" },
     { key: "fail", label: "Not Eligible", count: fail, color: "#c0392b" },
+    ...(hold > 0 ? [{ key: "hold", label: "On hold", count: hold, color: "#d99a2b" }] : []),
   ];
   const legend = segments.map((s) => ({
     ...s,
@@ -64,7 +65,7 @@ export function AssessmentOutcomeChart({ pass, fail }: { pass: number; fail: num
             width={170}
             height={170}
             role="img"
-            aria-label="Eligible / not eligible breakdown"
+            aria-label="Assessment results breakdown"
           >
             <circle cx={cx} cy={cy} r={R} fill="none" strokeWidth={stroke} style={{ stroke: "var(--muted)" }} />
             <g transform={`rotate(-90 ${cx} ${cy})`}>{arcs}</g>

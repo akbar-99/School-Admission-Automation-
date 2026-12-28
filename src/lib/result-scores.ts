@@ -37,6 +37,12 @@ export function scoreEntriesFromForm(get: (name: string) => string | null): Scor
   return entries;
 }
 
+// Putting a child on hold needs the reason in the remarks: it's what the
+// parent is told to work on, and what staff see on the On hold list.
+export function holdNeedsReason(outcome: string | null, remarks: string | null): boolean {
+  return outcome === "HOLD" && !remarks?.trim();
+}
+
 // Subjects still missing a valid score, in form order.
 export function subjectsMissingScores(entries: readonly ScoreEntry[]): string[] {
   return entries.filter((e) => !isValidScore(e.score, e.max)).map((e) => e.subject);

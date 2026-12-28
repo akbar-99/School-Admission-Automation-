@@ -7,7 +7,8 @@ import { requireRole } from "@/lib/auth";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { handleAssessmentResult, notifySlotClaimed, notifyTeacherUnavailable } from "@/lib/workflow";
 import { logAudit } from "@/lib/audit";
-import { scoreEntriesFromForm, subjectsMissingScores } from "@/lib/result-scores";
+import { releaseAssessmentHold } from "@/lib/assessment-hold";
+import { holdNeedsReason, scoreEntriesFromForm, subjectsMissingScores } from "@/lib/result-scores";
 
 // Slot creation is admin-only — see src/app/admin/actions.ts (createAssessmentSlot).
 // Teachers conduct assessments, record results for their assigned slots, and
@@ -124,7 +125,7 @@ export async function reportUnavailable(formData: FormData) {
 const ResultSchema = z.object({
   application_id: z.string().uuid(),
   slot_id: z.string().uuid().optional(),
-  outcome: z.enum(["PASS", "FAIL"]),
+  outcome: z.enum(["PASS", "FAIL", "HOLD"]),
   remarks: z.string().trim().optional(),
 });
 
@@ -245,6 +246,25 @@ export async function submitResult(formData: FormData) {
     );
   }
 
+  if (input.outcome === "HOLD") {
+    if (holdNeedsReason(input.outcome, input.remarks ?? null)) {
+      redirect("/teacher?error=" + encodeURIComponent("Write what the child needs to improve to put them on hold."));
+    }
+    // A class change needs a yes or no: it either lands or goes back (0085).
+    const { data: openChange } = await admin
+      .from("application_class_changes")
+      .select("id")
+      .eq("application_id", input.application_id)
+      .eq("status", "awaiting_assessment")
+      .maybeSingle();
+    if (openChange) {
+      redirect(
+        "/teacher?error=" +
+          encodeURIComponent("This assessment is for a class change, so it can't be put on hold. Pick Eligible or Not Eligible."),
+      );
+    }
+  }
+
   const subjects = await parseSubjects(admin, input.application_id, formData);
 
   const { error: rErr } = await admin.from("assessment_results").insert({
@@ -275,8 +295,19 @@ export async function submitResult(formData: FormData) {
     details: { outcome: input.outcome },
   });
 
-  // Pass -> agreement (N-6); Fail -> rejected (N-10)
+  // Pass -> agreement (N-6); Fail -> rejected (N-10); Hold -> waits
   await handleAssessmentResult(input.application_id, input.outcome, input.remarks ?? null, profile.id);
   revalidatePath("/teacher");
   redirect("/teacher?recorded=1");
+}
+
+// The held child is ready — continue the admission without a new assessment.
+export async function bringBackFromHold(formData: FormData) {
+  const { profile } = await requireRole(["teacher"]);
+  const parsed = z.string().uuid().safeParse(formData.get("application_id"));
+  if (!parsed.success) redirect("/teacher?error=" + encodeURIComponent("Invalid request."));
+  const problem = await releaseAssessmentHold(parsed.data!, profile, profile.id);
+  if (problem) redirect("/teacher?error=" + encodeURIComponent(problem));
+  revalidatePath("/teacher");
+  redirect("/teacher?ready=1");
 }

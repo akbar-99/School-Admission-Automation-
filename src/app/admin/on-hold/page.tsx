@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { bringBackAssessmentHold } from "../actions";
+import { SubmitButton } from "@/components/submit-button";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { config } from "@/lib/config";
 import { formatDate, formatINR } from "@/lib/utils";
@@ -7,11 +9,34 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Table, THead, TBody, TR, TH, TD } from "@/components/ui/table";
 
-// Families who paid and were admitted but asked for a later academic year
+// Two kinds of hold: students not ready after their assessment (0090), and
+// families who paid and were admitted but asked for a later academic year
 // (0089). They keep their admission number and payment and sit in no class
 // until an admin brings them back from the student's own page.
 export default async function OnHoldPage() {
   const admin = createSupabaseAdminClient();
+  // Assessed but not ready yet (0090) — nothing paid, no admission number.
+  const { data: notReadyData } = await admin
+    .from("assessment_results")
+    .select(
+      "application_id, remarks, created_at, users(full_name, email), applications!inner(withdrawn_at, grade_applying, lead_student_name, students(full_name), parents(full_name, phone))",
+    )
+    .eq("outcome", "HOLD")
+    .is("applications.withdrawn_at", null)
+    .order("created_at", { ascending: true });
+  const notReady = (notReadyData ?? []) as unknown as {
+    application_id: string;
+    remarks: string | null;
+    created_at: string;
+    users: { full_name: string | null; email: string | null } | null;
+    applications: {
+      grade_applying: string | null;
+      lead_student_name: string | null;
+      students: { full_name: string | null } | null;
+      parents: { full_name: string | null; phone: string | null } | null;
+    };
+  }[];
+
   const { data } = await admin
     .from("applications")
     .select(
@@ -57,14 +82,73 @@ export default async function OnHoldPage() {
       <div>
         <h1 className="font-display text-3xl font-semibold tracking-tight">On hold</h1>
         <p className="text-muted-foreground">
-          Paid admissions held for a later academic year. They keep their admission number and payment and are in no
-          class. Open a student to bring them back into a class.
+          Students waiting after their assessment, and paid admissions held for a later academic year. Open a student
+          to bring them back.
         </p>
       </div>
 
       <Card>
         <CardHeader>
-          <CardTitle>Held admissions ({rows.length})</CardTitle>
+          <CardTitle>On hold after assessment ({notReady.length})</CardTitle>
+          <CardDescription>
+            Assessed, but not ready yet. No payment, admission number or class. When the child is ready, the admission
+            continues without a new assessment.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {notReady.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No students are on hold after an assessment.</p>
+          ) : (
+            <Table>
+              <THead>
+                <TR>
+                  <TH>Student / parent</TH>
+                  <TH>Class</TH>
+                  <TH>What to improve</TH>
+                  <TH>Held</TH>
+                  <TH></TH>
+                </TR>
+              </THead>
+              <TBody>
+                {notReady.map((h) => (
+                  <TR key={h.application_id}>
+                    <TD>
+                      <Link
+                        href={`/admin/applications/${h.application_id}`}
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {h.applications.students?.full_name ?? h.applications.lead_student_name ?? "—"}
+                      </Link>
+                      <div className="text-xs text-muted-foreground">
+                        {h.applications.parents?.full_name ?? "—"}
+                        {h.applications.parents?.phone ? ` · ${h.applications.parents.phone}` : ""}
+                      </div>
+                    </TD>
+                    <TD>{h.applications.grade_applying ?? "—"}</TD>
+                    <TD className="max-w-64 text-sm">{h.remarks ?? "—"}</TD>
+                    <TD className="whitespace-nowrap text-muted-foreground">
+                      {formatDate(h.created_at)}
+                      {h.users && <div className="text-xs">by {h.users.full_name ?? h.users.email}</div>}
+                    </TD>
+                    <TD>
+                      <form action={bringBackAssessmentHold}>
+                        <input type="hidden" name="application_id" value={h.application_id} />
+                        <SubmitButton size="sm" variant="outline" pendingText="Continuing…">
+                          Ready — continue
+                        </SubmitButton>
+                      </form>
+                    </TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Paid, held for a later year ({rows.length})</CardTitle>
           <CardDescription>
             Admissions are currently for {academicYearLabel(thisYear)}.
             {readyCount > 0

@@ -11,6 +11,7 @@ export interface TeacherClass {
   booked: number;
   eligible: number;
   notEligible: number;
+  onHold: number;
 }
 
 export function classKey(slot: ClassSlot): string {
@@ -23,12 +24,13 @@ export function computeTeacherClasses(slots: {
   booked: ClassSlot[];
   eligible: ClassSlot[];
   notEligible: ClassSlot[];
+  onHold: ClassSlot[];
 }): TeacherClass[] {
   const byClass = new Map<string, TeacherClass>();
-  for (const key of ["booked", "eligible", "notEligible"] as const) {
+  for (const key of ["booked", "eligible", "notEligible", "onHold"] as const) {
     for (const slot of slots[key]) {
       const className = classKey(slot);
-      const entry = byClass.get(className) ?? { className, booked: 0, eligible: 0, notEligible: 0 };
+      const entry = byClass.get(className) ?? { className, booked: 0, eligible: 0, notEligible: 0, onHold: 0 };
       entry[key] += 1;
       byClass.set(className, entry);
     }

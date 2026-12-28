@@ -86,6 +86,7 @@ interface TeacherStats {
   attended: number;
   pass: number;
   fail: number;
+  hold: number;
 }
 interface SlotCreationDetails {
   teacher_id: string | null;
@@ -357,7 +358,7 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
   const stats = (id: string) => {
     let s = statsByTeacher.get(id);
     if (!s) {
-      s = { totalSlots: 0, claimed: 0, upcoming: 0, attended: 0, pass: 0, fail: 0 };
+      s = { totalSlots: 0, claimed: 0, upcoming: 0, attended: 0, pass: 0, fail: 0, hold: 0 };
       statsByTeacher.set(id, s);
     }
     return s;
@@ -388,6 +389,7 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
     st.attended += 1;
     if (r.outcome === "PASS") st.pass += 1;
     else if (r.outcome === "FAIL") st.fail += 1;
+    else if (r.outcome === "HOLD") st.hold += 1;
   }
 
   return (
@@ -673,6 +675,7 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
                   <TH>Attended</TH>
                   <TH>Eligible</TH>
                   <TH>Not Eligible</TH>
+                  <TH>On hold</TH>
                 </TR>
               </THead>
               <TBody>
@@ -684,6 +687,7 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
                     attended: 0,
                     pass: 0,
                     fail: 0,
+                    hold: 0,
                   };
                   return (
                     <TR key={t.id}>
@@ -700,6 +704,9 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
                       </TD>
                       <TD>
                         <Badge tone="danger">{st.fail}</Badge>
+                      </TD>
+                      <TD>
+                        <Badge tone="warning">{st.hold}</Badge>
                       </TD>
                     </TR>
                   );

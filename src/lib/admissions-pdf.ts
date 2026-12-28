@@ -166,7 +166,7 @@ export async function generateAdmissionsReportPdf(input: AdmissionsReportPdfInpu
     const cellText = (key: (typeof cols)[number]["key"]): string => {
       switch (key) {
         case "status":
-          return withHold(STATUS_LABEL[r.status] ?? r.status, r.onHoldForYear);
+          return withHold(STATUS_LABEL[r.status] ?? r.status, r.onHoldForYear, r.assessmentHold);
         case "createdAt":
           return fmtDate(r.createdAt);
         case "gradeApplying":

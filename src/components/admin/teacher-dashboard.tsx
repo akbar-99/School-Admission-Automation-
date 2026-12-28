@@ -35,6 +35,7 @@ const COLUMNS: { key: TeacherBucket; label: string }[] = [
   { key: "completed", label: "Completed" },
   { key: "eligible", label: "Eligible" },
   { key: "notEligible", label: "Not eligible" },
+  { key: "onHold", label: "On hold" },
   { key: "unavailableReported", label: "Unavailable reported" },
 ];
 

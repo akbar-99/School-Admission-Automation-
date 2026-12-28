@@ -12,7 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { outcomeLabel } from "@/lib/types";
+import { outcomeLabel, outcomeTone } from "@/lib/types";
 
 type HistorySearchParams = Promise<{ period?: string; date?: string }>;
 
@@ -143,6 +143,7 @@ async function HistoryBody({ searchParams }: { searchParams: HistorySearchParams
 
   const passCount = results.filter((r) => r.outcome === "PASS").length;
   const failCount = results.filter((r) => r.outcome === "FAIL").length;
+  const holdCount = results.filter((r) => r.outcome === "HOLD").length;
 
   return (
     <>
@@ -154,7 +155,7 @@ async function HistoryBody({ searchParams }: { searchParams: HistorySearchParams
           <CardDescription>{range ? range.label : "All time"}</CardDescription>
         </CardHeader>
         <CardContent>
-          <AssessmentOutcomeChart pass={passCount} fail={failCount} />
+          <AssessmentOutcomeChart pass={passCount} fail={failCount} hold={holdCount} />
         </CardContent>
       </Card>
 
@@ -224,7 +225,7 @@ async function HistoryBody({ searchParams }: { searchParams: HistorySearchParams
                       )}
                     </div>
                   </div>
-                  <Badge tone={r.outcome === "PASS" ? "success" : "danger"}>{outcomeLabel(r.outcome)}</Badge>
+                  <Badge tone={outcomeTone(r.outcome)}>{outcomeLabel(r.outcome)}</Badge>
                 </div>
 
                 {r.subjects && r.subjects.length > 0 && (

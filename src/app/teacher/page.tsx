@@ -4,7 +4,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { config } from "@/lib/config";
 import { getSettings } from "@/lib/settings";
 import { formatDate, formatInZone, isZoomLinkActive } from "@/lib/utils";
-import { submitResult, claimAssessmentSlot, reportUnavailable } from "./actions";
+import { bringBackFromHold, submitResult, claimAssessmentSlot, reportUnavailable } from "./actions";
 import { SubmitButton } from "@/components/submit-button";
 import { OpenSlotsPool, type PoolSeries } from "@/components/teacher/open-slots-pool";
 import { RecordResultButton } from "@/components/teacher/record-result-button";
@@ -37,6 +37,18 @@ interface SlotRow {
   } | null;
 }
 
+interface HeldRow {
+  application_id: string;
+  remarks: string | null;
+  created_at: string;
+  applications: {
+    grade_applying: string | null;
+    lead_student_name: string | null;
+    students: { full_name: string } | null;
+    parents: { full_name: string; phone: string } | null;
+  };
+}
+
 interface PoolSlotRow {
   id: string;
   starts_at: string;
@@ -51,9 +63,10 @@ export default async function TeacherPage({
     claimed?: string;
     reported?: string;
     released?: string;
+    ready?: string;
   }>;
 }) {
-  const { error, recorded, claimed, reported, released } = await searchParams;
+  const { error, recorded, claimed, reported, released, ready } = await searchParams;
 
   return (
     <div className="space-y-6">
@@ -66,6 +79,7 @@ export default async function TeacherPage({
 
       {error && <Alert variant="error">{error}</Alert>}
       {recorded && <Alert variant="success">Result recorded.</Alert>}
+      {ready && <Alert variant="success">Marked ready — the parent has been asked to complete the admission.</Alert>}
       {claimed && <Alert variant="success">Slot claimed — it&apos;s now on your schedule.</Alert>}
       {reported && (
         <Alert variant="success">Reported — the admin has been notified to reassign it.</Alert>
@@ -103,7 +117,7 @@ async function TeacherBody() {
 
   // Independent reads — settings, this teacher's own slots, and the open
   // pool don't depend on each other, so fetch them in one round-trip.
-  const [settings, { data }, { data: poolData }] = await Promise.all([
+  const [settings, { data }, { data: poolData }, { data: heldData }] = await Promise.all([
     getSettings(),
     admin
       .from("assessment_slots")
@@ -121,7 +135,17 @@ async function TeacherBody() {
       .gt("starts_at", new Date().toISOString())
       .order("starts_at", { ascending: true })
       .limit(50),
+    admin
+      .from("assessment_results")
+      .select(
+        "application_id, remarks, created_at, applications!inner(status, withdrawn_at, grade_applying, lead_student_name, students(full_name), parents(full_name, phone))",
+      )
+      .eq("teacher_id", teacherId)
+      .eq("outcome", "HOLD")
+      .is("applications.withdrawn_at", null)
+      .order("created_at", { ascending: true }),
   ]);
+  const held = (heldData ?? []) as unknown as HeldRow[];
   const subjects = settings.assessmentSubjectsItems;
   const slots = (data ?? []) as unknown as SlotRow[];
   const openPool = (poolData ?? []) as PoolSlotRow[];
@@ -375,6 +399,7 @@ async function TeacherBody() {
                     <Select name="outcome" defaultValue="PASS">
                       <option value="PASS">Eligible</option>
                       <option value="FAIL">Not Eligible</option>
+                      <option value="HOLD">On hold (not ready yet)</option>
                     </Select>
                   </div>
                   <div className="space-y-1.5">
@@ -397,6 +422,45 @@ async function TeacherBody() {
           )}
         </CardContent>
       </Card>
+
+      {held.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>On hold ({held.length})</CardTitle>
+            <CardDescription>
+              Students you assessed who weren&apos;t ready yet. When one is ready, mark them here — the admission
+              continues without a new assessment.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {held.map((h) => (
+              <div
+                key={h.application_id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-sm"
+              >
+                <div className="min-w-0">
+                  <div className="font-medium">
+                    {h.applications.students?.full_name ?? h.applications.lead_student_name ?? "Applicant"}
+                    <span className="font-normal text-muted-foreground"> · {h.applications.grade_applying ?? "—"}</span>
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {h.applications.parents?.full_name ?? "—"}
+                    {h.applications.parents?.phone ? ` · ${h.applications.parents.phone}` : ""} · held{" "}
+                    {formatDate(h.created_at)}
+                  </div>
+                  {h.remarks && <p className="mt-1">{h.remarks}</p>}
+                </div>
+                <form action={bringBackFromHold}>
+                  <input type="hidden" name="application_id" value={h.application_id} />
+                  <SubmitButton size="sm" pendingText="Continuing…">
+                    Ready — continue admission
+                  </SubmitButton>
+                </form>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

@@ -28,14 +28,21 @@ export type AppStatus =
 
 export type Category = "KG" | "GRADE";
 export type Gender = "male" | "female" | "other";
-export type AssessmentOutcome = "PASS" | "FAIL";
+// HOLD (0090): assessed, but not ready yet — waits at ASSESSMENT_COMPLETED
+// until someone brings them back, which turns it into PASS.
+export type AssessmentOutcome = "PASS" | "FAIL" | "HOLD";
 // Display label only — the stored/compared value stays PASS/FAIL everywhere
 // (DB column, RPC checks, template params) to avoid a migration; this is
 // purely what staff and parents see. Takes a plain string (not
 // AssessmentOutcome) since several call sites read `outcome` off a loosely
 // typed DB row shape rather than the narrowed union.
 export function outcomeLabel(outcome: string): string {
+  if (outcome === "HOLD") return "On hold";
   return outcome === "PASS" ? "Eligible" : "Not Eligible";
+}
+export function outcomeTone(outcome: string): "success" | "warning" | "danger" {
+  if (outcome === "HOLD") return "warning";
+  return outcome === "PASS" ? "success" : "danger";
 }
 export type PaymentState =
   | "created"

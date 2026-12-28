@@ -59,6 +59,7 @@ interface Row {
   withdrawal_reason: string | null;
   on_hold_at: string | null;
   on_hold_for_year: number | null;
+  assessment_results: { outcome: string; remarks: string | null } | null;
   payments: { status: string; refunded_at: string | null; refund_reason: string | null }[] | null;
   parents: { full_name: string; phone: string | null; email: string | null } | null;
   students: { full_name: string } | null;
@@ -542,7 +543,7 @@ async function LeadsTableSection({
   let query = admin
     .from("applications")
     .select(
-      "id, parent_id, status, category, grade_applying, preferred_curriculum, section_id, lead_student_name, lead_source, lead_source_other, external_contact_id, access_token, created_at, withdrawn_at, withdrawal_type, withdrawal_reason, on_hold_at, on_hold_for_year, marketing_remarks, lead_score_answers, lead_score_points, lead_temperature, lead_temperature_override, next_follow_up_at, next_follow_up_completed_at, payments(status, refunded_at, refund_reason), parents(full_name, phone, email), students(full_name)",
+      "id, parent_id, status, category, grade_applying, preferred_curriculum, section_id, lead_student_name, lead_source, lead_source_other, external_contact_id, access_token, created_at, withdrawn_at, withdrawal_type, withdrawal_reason, on_hold_at, on_hold_for_year, marketing_remarks, lead_score_answers, lead_score_points, lead_temperature, lead_temperature_override, next_follow_up_at, next_follow_up_completed_at, payments(status, refunded_at, refund_reason), parents(full_name, phone, email), students(full_name), assessment_results(outcome, remarks)",
     )
     .order("created_at", { ascending: false })
     .limit(100);
@@ -870,6 +871,11 @@ async function LeadsTableSection({
                   <TD>
                     <div className="space-y-1">
                       <StatusBadge status={r.status} />
+                      {r.assessment_results?.outcome === "HOLD" && (
+                        <Badge tone="warning" className="block w-fit" title={r.assessment_results.remarks ?? undefined}>
+                          On hold
+                        </Badge>
+                      )}
                       {r.on_hold_at && r.on_hold_for_year && (
                         <Badge tone="warning" className="block w-fit">
                           On hold for {academicYearLabel(r.on_hold_for_year)}

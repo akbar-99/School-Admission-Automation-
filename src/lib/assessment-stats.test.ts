@@ -31,3 +31,13 @@ test("nothing recorded: zeros and no average", () => {
   assert.equal(unscored.averagePct, null);
   assert.deepEqual(unscored.subjectAverages, []);
 });
+
+test("on hold is counted on its own, not as not eligible", () => {
+  const s = summarizeAssessments([
+    { outcome: "PASS", subjects: null },
+    { outcome: "PASS", subjects: null },
+    { outcome: "HOLD", subjects: null },
+    { outcome: "FAIL", subjects: null },
+  ]);
+  assert.deepEqual([s.pass, s.fail, s.hold, s.passPct, s.failPct, s.holdPct], [2, 1, 1, 50, 25, 25]);
+});

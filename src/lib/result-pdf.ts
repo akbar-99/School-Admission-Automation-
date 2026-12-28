@@ -1,5 +1,6 @@
 import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { outcomeLabel } from "@/lib/types";
 
 // Brand palette (matches the web theme).
 const TEAL = rgb(0x1b / 255, 0x7e / 255, 0x9a / 255);
@@ -7,6 +8,7 @@ const INK = rgb(0x14 / 255, 0x32 / 255, 0x3b / 255);
 const GREY = rgb(0x5c / 255, 0x72 / 255, 0x7a / 255);
 const GREEN = rgb(0x2f / 255, 0x8f / 255, 0x6b / 255);
 const RED = rgb(0xc0 / 255, 0x39 / 255, 0x2b / 255);
+const AMBER = rgb(0xb4 / 255, 0x76 / 255, 0x12 / 255);
 const LINE = rgb(0xe0 / 255, 0xe9 / 255, 0xea / 255);
 const SOFT = rgb(0xee / 255, 0xf3 / 255, 0xf3 / 255);
 
@@ -19,7 +21,7 @@ export interface ResultPdfInput {
   grade: string | null;
   parentName: string;
   admissionRef: string;
-  outcome: string; // PASS | FAIL
+  outcome: string; // PASS | FAIL | HOLD
   remarks: string | null;
   subjects: { subject: string; score: number | null; maxScore: number | null; comment: string | null }[];
   logo: Uint8Array | null;
@@ -159,9 +161,9 @@ export async function generateResultPdf(input: ResultPdfInput): Promise<Buffer> 
   y -= 28;
 
   // ---- Overall result pill ----
-  const pass = input.outcome.toUpperCase() === "PASS";
-  const pillColor = pass ? GREEN : RED;
-  const pillText = `RESULT:  ${pass ? "ELIGIBLE" : "NOT ELIGIBLE"}`;
+  const outcome = input.outcome.toUpperCase();
+  const pillColor = outcome === "PASS" ? GREEN : outcome === "HOLD" ? AMBER : RED;
+  const pillText = `RESULT:  ${outcomeLabel(outcome).toUpperCase()}`;
   const pillW = bold.widthOfTextAtSize(pillText, 12) + 28;
   page.drawRectangle({ x: M, y: y - 26, width: pillW, height: 26, color: pillColor });
   text(page, pillText, M + 14, y - 18, 12, bold, rgb(1, 1, 1));

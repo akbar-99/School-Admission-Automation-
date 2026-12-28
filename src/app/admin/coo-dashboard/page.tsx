@@ -347,6 +347,7 @@ async function TeacherDashboardData({ from, to }: { from?: string; to?: string }
           completed: [],
           eligible: [],
           notEligible: [],
+          onHold: [],
           unavailableReported: [],
         },
       }))}

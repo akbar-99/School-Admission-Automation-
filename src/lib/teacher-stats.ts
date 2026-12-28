@@ -1,4 +1,5 @@
 import "server-only";
+import type { AssessmentOutcome } from "@/lib/types";
 
 // Assessment-teacher performance for the Team dashboard's "Assessment
 // teachers" tab — mirrors marketing-stats.ts's shape, kept in its own file
@@ -18,7 +19,7 @@ export interface TeacherSlotRow {
 export interface TeacherResultRow {
   application_id: string;
   teacher_id: string | null;
-  outcome: "PASS" | "FAIL";
+  outcome: AssessmentOutcome;
 }
 
 export interface TeacherFunnelStats {
@@ -29,6 +30,7 @@ export interface TeacherFunnelStats {
   completed: number;
   eligible: number;
   notEligible: number;
+  onHold: number;
   unavailableReported: number;
 }
 
@@ -40,6 +42,7 @@ export const EMPTY_TEACHER_STATS: TeacherFunnelStats = {
   completed: 0,
   eligible: 0,
   notEligible: 0,
+  onHold: 0,
   unavailableReported: 0,
 };
 
@@ -51,6 +54,7 @@ export type TeacherBucket =
   | "completed"
   | "eligible"
   | "notEligible"
+  | "onHold"
   | "unavailableReported";
 
 export interface TeacherCreatorStats {
@@ -67,6 +71,7 @@ function emptyBucketSlots(): Record<TeacherBucket, TeacherSlotRow[]> {
     completed: [],
     eligible: [],
     notEligible: [],
+    onHold: [],
     unavailableReported: [],
   };
 }
@@ -128,6 +133,9 @@ export function computeTeacherStatsByTeacher(
     if (result.outcome === "PASS") {
       e.stats.eligible += 1;
       if (slot) e.slots.eligible.push(slot);
+    } else if (result.outcome === "HOLD") {
+      e.stats.onHold += 1;
+      if (slot) e.slots.onHold.push(slot);
     } else {
       e.stats.notEligible += 1;
       if (slot) e.slots.notEligible.push(slot);

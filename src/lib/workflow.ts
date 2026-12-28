@@ -27,6 +27,7 @@ import {
   leadSourceLabel,
   type Application,
   type ApplicationClassChange,
+  type AssessmentOutcome,
   type Parent,
   type Payment,
   type Student,
@@ -1928,7 +1929,7 @@ interface FinishedClassChange {
 
 export async function handleAssessmentResult(
   appId: string,
-  outcome: "PASS" | "FAIL",
+  outcome: AssessmentOutcome,
   remarks: string | null,
   actorId: string | null = null,
 ) {
@@ -1953,11 +1954,16 @@ export async function handleAssessmentResult(
   // FAIL restores the old result row. If 0085 isn't applied yet the RPC
   // doesn't exist, the call errors, and the normal flow runs unchanged.
   let change: FinishedClassChange | null = null;
-  const { data: finished, error: finishError } = await admin.rpc("finish_class_change", {
-    p_application: appId,
-    p_passed: outcome === "PASS",
-    p_actor: actorId,
-  });
+  // On hold decides nothing yet, so it must never finish a change
+  // (submitResult refuses a hold while one is open).
+  const { data: finished, error: finishError } =
+    outcome === "HOLD"
+      ? { data: null, error: null }
+      : await admin.rpc("finish_class_change", {
+          p_application: appId,
+          p_passed: outcome === "PASS",
+          p_actor: actorId,
+        });
   if (finishError) {
     // PGRST202 = function not found (0085 not applied yet) — expected, not an error.
     if (finishError.code !== "PGRST202") {
@@ -2043,6 +2049,8 @@ export async function handleAssessmentResult(
         : `\nYour child's class is now ${changeLabel}. ${detailsStep}`
       : change?.status === "REVERTED" && change.restored_status !== "REJECTED"
         ? `\nYour child's admission for ${change.from_grade} continues exactly as before — no action is needed:\n${portal}`
+        : outcome === "HOLD"
+          ? `\nWe are keeping your child's application on hold for now. Once your child is ready, contact us and we will continue the admission — no new assessment is needed. You can view the full results here:\n${portal}`
         : outcome === "PASS"
           ? `\n${detailsStep}`
           : `\nYou can also view the full results online here:\n${portal}`;
@@ -2104,6 +2112,9 @@ export async function handleAssessmentResult(
     }
     return;
   }
+
+  // Stays at ASSESSMENT_COMPLETED until releaseAssessmentHold.
+  if (outcome === "HOLD") return;
 
   if (outcome === "PASS") {
     await admin

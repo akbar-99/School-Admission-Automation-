@@ -49,6 +49,7 @@ interface Row {
   withdrawal_type: WithdrawalType | null;
   withdrawal_reason: string | null;
   on_hold_for_year: number | null;
+  assessment_hold: boolean;
   lead_temperature: Temperature | null;
   lead_temperature_override: Temperature | null;
 }
@@ -326,6 +327,7 @@ async function ApplicationsTableSection({
     withdrawal_type: r.withdrawalType,
     withdrawal_reason: r.withdrawalReason,
     on_hold_for_year: r.onHoldForYear,
+    assessment_hold: r.assessmentHold,
     lead_temperature: r.leadTemperature,
     lead_temperature_override: r.leadTemperatureOverride,
   }));
@@ -494,6 +496,11 @@ async function ApplicationsTableSection({
                       {r.withdrawn_at && r.withdrawal_type && (
                         <div>
                           <WithdrawalBadge type={r.withdrawal_type} reason={r.withdrawal_reason} />
+                        </div>
+                      )}
+                      {r.assessment_hold && (
+                        <div>
+                          <Badge tone="warning">On hold</Badge>
                         </div>
                       )}
                       {r.on_hold_for_year && (

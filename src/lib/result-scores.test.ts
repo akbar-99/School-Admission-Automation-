@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isValidScore, scoreEntriesFromForm, subjectsMissingScores } from "./result-scores";
+import { holdNeedsReason, isValidScore, scoreEntriesFromForm, subjectsMissingScores } from "./result-scores";
 
 test("a score must be filled in, between 0 and the maximum", () => {
   assert.equal(isValidScore("", "100"), false);
@@ -40,4 +40,12 @@ test("all scores filled -> nothing missing", () => {
     subject_count: "2", subject_0: "Maths", score_0: "80", max_0: "100", subject_1: "English", score_1: "0", max_1: "100",
   };
   assert.deepEqual(subjectsMissingScores(scoreEntriesFromForm((n) => form[n] ?? null)), []);
+});
+
+test("only a hold needs a reason in the remarks", () => {
+  assert.equal(holdNeedsReason("HOLD", null), true);
+  assert.equal(holdNeedsReason("HOLD", "   "), true);
+  assert.equal(holdNeedsReason("HOLD", "Work on speaking"), false);
+  assert.equal(holdNeedsReason("PASS", null), false);
+  assert.equal(holdNeedsReason("FAIL", ""), false);
 });

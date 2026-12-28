@@ -30,7 +30,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { buttonVariants } from "@/components/ui/button";
-import { outcomeLabel, type AppStatus, type SubjectResult } from "@/lib/types";
+import { outcomeLabel, outcomeTone, type AppStatus, type SubjectResult } from "@/lib/types";
 import { academicYearLabel } from "@/lib/admission-hold";
 
 // Fisher-Yates shuffle, scoped to runs of consecutive slots that share the
@@ -347,6 +347,14 @@ async function Content({
         <InfoCard title="Assessment completed" tone="info">
           Your child&apos;s assessment is complete. We are preparing the next
           steps — please check back shortly.
+        </InfoCard>
+      )}
+
+      {status === "ASSESSMENT_COMPLETED" && assessmentResult?.outcome === "HOLD" && !app.withdrawn_at && (
+        <InfoCard title="Application on hold" tone="info">
+          Your child has completed the assessment, and we are keeping the application on hold for now. Please see the
+          teacher&apos;s remarks below. Once your child is ready, contact us and we will continue the admission — no new
+          assessment is needed.
         </InfoCard>
       )}
 
@@ -775,7 +783,7 @@ async function Content({
         <CardContent className="space-y-3">
           <div className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Overall result:</span>
-            <Badge tone={assessmentResult.outcome === "PASS" ? "success" : "danger"}>
+            <Badge tone={outcomeTone(assessmentResult.outcome)}>
               {outcomeLabel(assessmentResult.outcome)}
             </Badge>
           </div>

@@ -31,6 +31,7 @@ import {
 } from "@/lib/workflow";
 import { academicYearLabel, holdYearOptions, HOLD_REFUSALS, RESUME_REFUSALS } from "@/lib/admission-hold";
 import { cancelBroadwayAdmission, removeBroadwaySection } from "@/lib/broadway";
+import { releaseAssessmentHold } from "@/lib/assessment-hold";
 import { logAudit } from "@/lib/audit";
 import { config, CURRICULUM_OPTIONS } from "@/lib/config";
 import {
@@ -1229,6 +1230,24 @@ export async function grantRetest(formData: FormData) {
   redirect(
     `/admin/applications/${application_id}?ok=` +
       encodeURIComponent("Retest granted — the parent's been invited to pick a new assessment time."),
+  );
+}
+
+// A child held after their assessment (0090) is ready — continue the
+// admission from the result already on file.
+export async function bringBackAssessmentHold(formData: FormData) {
+  const { profile } = await requireRole(["admin", "coo"]);
+  const parsed = z.string().uuid().safeParse(formData.get("application_id"));
+  if (!parsed.success) redirect("/admin/on-hold");
+  const applicationId = parsed.data!;
+  const problem = await releaseAssessmentHold(applicationId, profile, null);
+  if (problem) redirect(`/admin/applications/${applicationId}?error=` + encodeURIComponent(problem));
+  revalidatePath(`/admin/applications/${applicationId}`);
+  revalidatePath("/admin/on-hold");
+  revalidatePath("/admin");
+  redirect(
+    `/admin/applications/${applicationId}?ok=` +
+      encodeURIComponent("Marked ready — the parent has been asked to complete the admission."),
   );
 }
 

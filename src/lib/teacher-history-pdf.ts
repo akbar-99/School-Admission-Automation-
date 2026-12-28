@@ -2,6 +2,7 @@ import "server-only";
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type RGB } from "pdf-lib";
 import type { AssessmentSummary } from "@/lib/assessment-stats";
 import { fitText, pdfSafeText, wrapText } from "@/lib/pdf-text";
+import { outcomeLabel, type AssessmentOutcome } from "@/lib/types";
 
 // Brand palette (matches admissions-pdf.ts / result-pdf.ts / the web theme).
 const TEAL = rgb(0x1b / 255, 0x7e / 255, 0x9a / 255);
@@ -9,6 +10,7 @@ const INK = rgb(0x14 / 255, 0x32 / 255, 0x3b / 255);
 const GREY = rgb(0x5c / 255, 0x72 / 255, 0x7a / 255);
 const GREEN = rgb(0x2f / 255, 0x8f / 255, 0x6b / 255);
 const RED = rgb(0xc0 / 255, 0x39 / 255, 0x2b / 255);
+const AMBER = rgb(0xb4 / 255, 0x76 / 255, 0x12 / 255);
 const LINE = rgb(0xe0 / 255, 0xe9 / 255, 0xea / 255);
 const SOFT = rgb(0xf4 / 255, 0xf7 / 255, 0xf7 / 255);
 const WHITE = rgb(1, 1, 1);
@@ -20,7 +22,7 @@ export interface TeacherHistoryPdfRow {
   grade: string;
   parent: string;
   scores: string[]; // one line per subject, e.g. "Maths: 78/100"
-  outcome: "PASS" | "FAIL";
+  outcome: AssessmentOutcome;
   remarks: string | null;
 }
 
@@ -122,6 +124,8 @@ export async function generateTeacherHistoryPdf(input: TeacherHistoryPdfInput): 
     { label: "ASSESSED", value: String(s.total), note: s.total === 1 ? "assessment" : "assessments", color: INK },
     { label: "ELIGIBLE", value: String(s.pass), note: `${s.passPct}%`, color: GREEN },
     { label: "NOT ELIGIBLE", value: String(s.fail), note: `${s.failPct}%`, color: RED },
+    // Only when there are any, so other reports look as before.
+    ...(s.hold > 0 ? [{ label: "ON HOLD", value: String(s.hold), note: `${s.holdPct}%`, color: AMBER }] : []),
     {
       label: "AVERAGE SCORE",
       value: s.averagePct == null ? "—" : `${s.averagePct}%`,
@@ -197,9 +201,9 @@ export async function generateTeacherHistoryPdf(input: TeacherHistoryPdfInput): 
         color: INK,
       },
       result: {
-        lines: [r.outcome === "PASS" ? "Eligible" : "Not eligible"],
+        lines: [outcomeLabel(r.outcome)],
         f: bold,
-        color: r.outcome === "PASS" ? GREEN : RED,
+        color: r.outcome === "PASS" ? GREEN : r.outcome === "HOLD" ? AMBER : RED,
       },
       remarks: { lines: wrapText(safe(r.remarks), font, SIZE, inner("remarks"), 4), f: font, color: GREY },
     };

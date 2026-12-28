@@ -18,6 +18,7 @@ import { Alert } from "@/components/ui/alert";
 import {
   cancelClassChange,
   deleteApplication,
+  bringBackAssessmentHold,
   grantRetest,
   holdAdmission,
   reassignLeadOwner,
@@ -167,6 +168,8 @@ export default async function ApplicationDetailPage({
   // in no class, and the admin brings them back into any section of their
   // own curriculum (the database enforces the same rule).
   const onHold = Boolean(app.on_hold_at);
+  // The other hold (0090): assessed but not ready yet, nothing paid.
+  const heldAfterAssessment = app.status === "ASSESSMENT_COMPLETED" && result?.outcome === "HOLD";
   const canHold = !onHold && !app.withdrawn_at && !openChange && ["ENROLLED", "NEEDS_ADMIN"].includes(app.status);
   const studentCurriculum = (student?.curriculum ?? app.preferred_curriculum) as Curriculum | null;
   const [heldByRes, holdSectionsRes] = onHold
@@ -241,6 +244,7 @@ export default async function ApplicationDetailPage({
           {onHold && app.on_hold_for_year && (
             <Badge tone="warning">On hold for {academicYearLabel(app.on_hold_for_year)}</Badge>
           )}
+          {heldAfterAssessment && <Badge tone="warning">On hold after assessment</Badge>}
           <StatusBadge status={app.status} />
         </div>
       </div>
@@ -271,6 +275,21 @@ export default async function ApplicationDetailPage({
           {["FORM_SUBMITTED", "ASSESSMENT_SCHEDULED"].includes(app.status) && (
             <CancelClassChangeButton applicationId={app.id} action={cancelClassChange} />
           )}
+        </Alert>
+      )}
+
+      {heldAfterAssessment && !app.withdrawn_at && (
+        <Alert variant="warning" className="print:hidden flex flex-wrap items-center justify-between gap-3">
+          <span>
+            On hold after the assessment{result?.remarks ? ` — teacher's remark: "${result.remarks}"` : ""}. When the
+            child is ready, continue here: no new assessment, and the parent is asked to complete the admission.
+          </span>
+          <form action={bringBackAssessmentHold}>
+            <input type="hidden" name="application_id" value={app.id} />
+            <SubmitButton size="sm" variant="outline" pendingText="Continuing…">
+              Ready — continue admission
+            </SubmitButton>
+          </form>
         </Alert>
       )}
 

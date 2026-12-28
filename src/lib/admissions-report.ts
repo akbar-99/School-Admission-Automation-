@@ -31,6 +31,8 @@ export interface AdmissionsReportRow {
   withdrawalReason: string | null;
   // Held for a later academic year (0089); null when not on hold.
   onHoldForYear: number | null;
+  // On hold after the assessment, not ready yet (0090).
+  assessmentHold: boolean;
   marketingRemarks: string | null;
   leadTemperature: Temperature | null;
   leadTemperatureOverride: Temperature | null;
@@ -78,7 +80,7 @@ export async function fetchAdmissionsReportRows(
   let query = admin
     .from("applications")
     .select(
-      "id, created_by, parent_id, external_contact_id, status, category, grade_applying, admission_number, lead_source, lead_source_other, created_at, lead_student_name, withdrawn_at, withdrawal_type, withdrawal_reason, on_hold_at, on_hold_for_year, marketing_remarks, lead_temperature, lead_temperature_override, lead_score_points, parents(full_name, phone), students(full_name), sections(grade, name)",
+      "id, created_by, parent_id, external_contact_id, status, category, grade_applying, admission_number, lead_source, lead_source_other, created_at, lead_student_name, withdrawn_at, withdrawal_type, withdrawal_reason, on_hold_at, on_hold_for_year, marketing_remarks, lead_temperature, lead_temperature_override, lead_score_points, parents(full_name, phone), students(full_name), sections(grade, name), assessment_results(outcome)",
     )
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -116,6 +118,7 @@ export async function fetchAdmissionsReportRows(
     parents: { full_name: string; phone: string } | null;
     students: { full_name: string } | null;
     sections: { grade: string; name: string } | null;
+    assessment_results: { outcome: string } | null; // one per application
   }[]).map((r) => ({
     id: r.id,
     status: r.status,
@@ -137,6 +140,7 @@ export async function fetchAdmissionsReportRows(
     withdrawalType: r.withdrawal_type,
     withdrawalReason: r.withdrawal_reason,
     onHoldForYear: r.on_hold_at ? r.on_hold_for_year : null,
+    assessmentHold: r.assessment_results?.outcome === "HOLD",
     marketingRemarks: r.marketing_remarks,
     leadTemperature: r.lead_temperature,
     leadTemperatureOverride: r.lead_temperature_override,

@@ -15,6 +15,7 @@ interface Teacher {
 
 const ELIGIBLE = "bg-primary";
 const NOT_ELIGIBLE = "bg-warning";
+const ON_HOLD = "bg-amber-300";
 const NO_RESULT = "bg-primary/20";
 
 function percent(part: number, whole: number): string {
@@ -23,10 +24,11 @@ function percent(part: number, whole: number): string {
 
 function ResultBar({ row }: { row: TeacherClass }) {
   // A reassigned booking can leave more results than bookings; never overflow.
-  const waiting = Math.max(0, row.booked - row.eligible - row.notEligible);
+  const waiting = Math.max(0, row.booked - row.eligible - row.notEligible - row.onHold);
   const parts = [
     { count: row.eligible, color: ELIGIBLE },
     { count: row.notEligible, color: NOT_ELIGIBLE },
+    { count: row.onHold, color: ON_HOLD },
     { count: waiting, color: NO_RESULT },
   ].filter((p) => p.count > 0);
   return (
@@ -86,6 +88,7 @@ export function TeacherCompletion({
             {[
               [ELIGIBLE, "Eligible"],
               [NOT_ELIGIBLE, "Not eligible"],
+              [ON_HOLD, "On hold"],
               [NO_RESULT, "No result yet"],
             ].map(([color, label]) => (
               <span key={label} className="inline-flex items-center gap-1.5">
@@ -141,6 +144,7 @@ export function TeacherCompletion({
                         <th className="w-18 py-1.5 text-right font-medium">Booked</th>
                         <th className="w-18 py-1.5 text-right font-medium">Eligible</th>
                         <th className="w-24 py-1.5 text-right font-medium">Not eligible</th>
+                        <th className="w-18 py-1.5 text-right font-medium">On hold</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -159,6 +163,7 @@ export function TeacherCompletion({
                           <td className="py-1.5 text-right">
                             {count(t, "notEligible", c.className, c.notEligible, "not eligible")}
                           </td>
+                          <td className="py-1.5 text-right">{count(t, "onHold", c.className, c.onHold, "on hold")}</td>
                         </tr>
                       ))}
                     </tbody>

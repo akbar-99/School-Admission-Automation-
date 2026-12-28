@@ -7,8 +7,10 @@ export function academicYearLabel(startYear: number): string {
   return `${startYear}-${String((startYear + 1) % 100).padStart(2, "0")}`;
 }
 
-// Status text for exports: "Enrolled (on hold for 2028-29)".
-export function withHold(statusLabel: string, onHoldForYear: number | null): string {
+// Status text for exports: "Enrolled (on hold for 2028-29)", or "Assessment
+// completed (on hold)" for a child held after the assessment (0090).
+export function withHold(statusLabel: string, onHoldForYear: number | null, assessmentHold = false): string {
+  if (assessmentHold) return `${statusLabel} (on hold)`;
   return onHoldForYear ? `${statusLabel} (on hold for ${academicYearLabel(onHoldForYear)})` : statusLabel;
 }
 

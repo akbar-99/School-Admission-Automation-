@@ -1,11 +1,13 @@
-import type { SubjectResult } from "@/lib/types";
+import type { AssessmentOutcome, SubjectResult } from "@/lib/types";
 
 export interface AssessmentSummary {
   total: number;
   pass: number;
   fail: number;
+  hold: number;
   passPct: number;
   failPct: number;
+  holdPct: number;
   // Mean of each assessment's overall percentage (all its scored subjects
   // together); null when nothing in the set has a score.
   averagePct: number | null;
@@ -20,10 +22,11 @@ function scored(subjects: SubjectResult[] | null) {
 }
 
 export function summarizeAssessments(
-  rows: readonly { outcome: "PASS" | "FAIL"; subjects: SubjectResult[] | null }[],
+  rows: readonly { outcome: AssessmentOutcome; subjects: SubjectResult[] | null }[],
 ): AssessmentSummary {
   const pass = rows.filter((r) => r.outcome === "PASS").length;
-  const fail = rows.length - pass;
+  const hold = rows.filter((r) => r.outcome === "HOLD").length;
+  const fail = rows.length - pass - hold;
 
   const overall: number[] = [];
   const bySubject = new Map<string, number[]>();
@@ -48,8 +51,10 @@ export function summarizeAssessments(
     total: rows.length,
     pass,
     fail,
+    hold,
     passPct: percent(pass, rows.length),
-    failPct: rows.length ? 100 - percent(pass, rows.length) : 0,
+    failPct: hold ? percent(fail, rows.length) : rows.length ? 100 - percent(pass, rows.length) : 0,
+    holdPct: percent(hold, rows.length),
     averagePct: overall.length ? mean(overall) : null,
     subjectAverages: [...bySubject].map(([subject, xs]) => ({ subject, pct: mean(xs), count: xs.length })),
   };

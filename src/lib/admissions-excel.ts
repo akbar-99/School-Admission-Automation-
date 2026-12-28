@@ -142,7 +142,7 @@ export async function generateAdmissionsReportExcel(
       phone: r.parentPhone,
       category: r.category ?? "—",
       grade: r.gradeApplying ?? "—",
-      status: withHold(STATUS_LABEL[r.status] ?? r.status, r.onHoldForYear),
+      status: withHold(STATUS_LABEL[r.status] ?? r.status, r.onHoldForYear, r.assessmentHold),
       lead_source: leadSourceLabel(r.leadSource, r.leadSourceOther),
       lead_score: (() => {
         const effective = r.leadTemperatureOverride ?? r.leadTemperature;
