@@ -22,6 +22,7 @@ import { needsAssessment } from "@/lib/assessment";
 import { scheduleDocumentsToBroadway } from "@/lib/broadway-documents";
 import { fetchSchoolLogo } from "@/lib/school-logo";
 import { fetchInstagramProfile } from "@/lib/instagram";
+import { templateText } from "@/lib/template-text";
 import {
   outcomeLabel,
   leadSourceLabel,
@@ -2081,10 +2082,25 @@ export async function handleAssessmentResult(
         subject: "Assessment result",
         body: parentBody,
         attachments,
-        whatsappTemplate: {
-          name: "assessment_result_v2",
-          params: [parent.full_name, portal, contact.name, contact.phone],
-        },
+        // assessment_result_v2 doesn't say what the result is, so a hold gets
+        // its own template with the reason in it.
+        whatsappTemplate:
+          outcome === "HOLD"
+            ? {
+                name: "assessment_on_hold_v1",
+                params: [
+                  parent.full_name,
+                  await studentLabel(app),
+                  templateText(remarks ?? "See the full results"),
+                  portal,
+                  contact.name,
+                  contact.phone,
+                ],
+              }
+            : {
+                name: "assessment_result_v2",
+                params: [parent.full_name, portal, contact.name, contact.phone],
+              },
       },
       parent,
     ),
