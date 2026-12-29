@@ -14,6 +14,7 @@ import {
   notifyExternalAssessmentNeedsResult,
   notifyGradeNeedsAssessment,
   notifyGradeNoLongerNeedsAssessment,
+  notifyLeadCreated,
   notifyMissedAssessment,
   notifyOpenSlotAvailable,
   notifyRetestGranted,
@@ -33,6 +34,7 @@ import { academicYearLabel, holdYearOptions, HOLD_REFUSALS, RESUME_REFUSALS } fr
 import { cancelBroadwayAdmission, removeBroadwaySection } from "@/lib/broadway";
 import { releaseAssessmentHold } from "@/lib/assessment-hold";
 import { logAudit } from "@/lib/audit";
+import { ContactDetailsSchema } from "@/lib/contact-details";
 import { config, CURRICULUM_OPTIONS } from "@/lib/config";
 import {
   zonedTimeToUtcISO,
@@ -1104,6 +1106,88 @@ export async function updateStudentDetails(formData: FormData) {
 
   revalidatePath(`/admin/applications/${input.application_id}`);
   redirect(`/admin/applications/${input.application_id}?ok=` + encodeURIComponent("Student details updated."));
+}
+
+// Corrects how the family is reached, at any stage. parents.phone is the one
+// number used for WhatsApp and calls. As in updateLeadDetails (marketing), the
+// first number a contactless DM lead gets also sends the admission link.
+export async function updateContactDetails(formData: FormData) {
+  const { profile } = await requireRole(["admin", "coo"]);
+  const applicationId = String(formData.get("application_id") ?? "");
+  const back = (message: string, kind: "error" | "ok" = "error"): never =>
+    redirect(`/admin/applications/${applicationId}?${kind}=` + encodeURIComponent(message));
+
+  const parsed = ContactDetailsSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) back(parsed.error!.issues[0].message);
+  const input = parsed.data!;
+
+  const admin = createSupabaseAdminClient();
+  const { data: appRow } = await admin.from("applications").select("*").eq("id", input.application_id).maybeSingle();
+  if (!appRow) back("Application not found.");
+  const app = appRow as Application;
+  // Broadway uses the email as the family's sign-in.
+  if (app.section_id && !input.email) back("An enrolled applicant needs an email.");
+
+  const [{ data: parentBefore }, { data: studentBefore }] = await Promise.all([
+    admin.from("parents").select("full_name, phone, email").eq("id", app.parent_id).maybeSingle(),
+    app.student_id
+      ? admin
+          .from("students")
+          .select("father_name, father_phone, mother_name, mother_phone")
+          .eq("id", app.student_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  if (!parentBefore) back("This applicant has no parent record.");
+
+  const { data: parent, error } = await admin
+    .from("parents")
+    .update({ full_name: input.parent_name, phone: input.phone, email: input.email })
+    .eq("id", app.parent_id)
+    .select("*")
+    .single();
+  if (error || !parent) back(error?.message ?? "Could not save the contact details.");
+
+  // Only when the form showed these fields: a student record created while it
+  // was open must not be blanked.
+  const studentAfter =
+    app.student_id && formData.has("father_phone")
+      ? {
+          father_name: input.father_name,
+          father_phone: input.father_phone,
+          mother_name: input.mother_name,
+          mother_phone: input.mother_phone,
+        }
+      : null;
+  const { error: studentError } = studentAfter
+    ? await admin.from("students").update(studentAfter).eq("id", app.student_id!)
+    : { error: null };
+
+  const sendLink = !parentBefore!.phone && app.status === "LEAD_CREATED" && !app.withdrawn_at;
+  if (sendLink) await notifyLeadCreated(app, parent as Parent);
+
+  await logAudit({
+    actorId: profile.id,
+    actorRole: profile.role,
+    action: "admin.update_contact_details",
+    entity: "application",
+    entityId: app.id,
+    details: {
+      before: { ...parentBefore, ...studentBefore },
+      after: {
+        full_name: input.parent_name,
+        phone: input.phone,
+        email: input.email,
+        ...(studentError ? {} : studentAfter),
+      },
+    },
+  });
+
+  revalidatePath(`/admin/applications/${app.id}`);
+  revalidatePath("/admin");
+  revalidatePath("/marketing");
+  if (studentError) back(`WhatsApp number and email saved, but not the father's and mother's details: ${studentError.message}`);
+  back(sendLink ? "Contact details saved, and the admission link was sent to the parent." : "Contact details updated.", "ok");
 }
 
 // Reassigns which staff member a lead is attributed to (applications.created_by)

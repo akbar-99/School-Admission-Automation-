@@ -40,6 +40,7 @@ import {
   type ClassChoice,
   type Curriculum,
 } from "@/lib/class-change";
+import { ContactEditForm } from "@/components/admin/contact-edit-form";
 import { StudentEditForm } from "@/components/admin/student-edit-form";
 import { CancelClassChangeButton, ClassChangePanel } from "@/components/admin/class-change-panel";
 import { Badge } from "@/components/ui/badge";
@@ -627,12 +628,34 @@ export default async function ApplicationDetailPage({
       </Section>
 
       <Section title="Parent / guardian">
+        <Field label="Parent&apos;s name" value={parent?.full_name ?? "—"} />
         <Field label="Father&apos;s name" value={student?.father_name ?? "—"} />
         <Field label="Father's contact" value={student?.father_phone ?? "—"} />
         <Field label="Mother&apos;s name" value={student?.mother_name ?? "—"} />
         <Field label="Mother's contact" value={student?.mother_phone ?? "—"} />
         <Field label="WhatsApp / phone" value={parent?.phone ?? "—"} />
         <Field label="Email" value={parent?.email ?? "—"} />
+        {parent && (
+          <div className="sm:col-span-2 lg:col-span-3">
+            <ContactEditForm
+              key={`${parent.updated_at}-${student?.updated_at ?? ""}`}
+              applicationId={app.id}
+              parentName={parent.full_name}
+              phone={parent.phone}
+              email={parent.email}
+              student={
+                student && {
+                  fatherName: student.father_name,
+                  fatherPhone: student.father_phone,
+                  motherName: student.mother_name,
+                  motherPhone: student.mother_phone,
+                }
+              }
+              sendsLink={!parent.phone && app.status === "LEAD_CREATED" && !app.withdrawn_at}
+              enrolled={Boolean(app.section_id)}
+            />
+          </div>
+        )}
       </Section>
 
       {isGrade && (
