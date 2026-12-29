@@ -5,6 +5,7 @@ import {
   notifyAssessmentReminder2h,
   notifyUnavailableSlotEscalation,
 } from "@/lib/workflow";
+import { withoutRecordedResult } from "@/lib/assessment-reminders";
 import { config } from "@/lib/config";
 import { getSettings } from "@/lib/settings";
 
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
   }
 
   let sent = 0;
-  for (const slot of (claimed ?? []) as DueSlot[]) {
+  for (const slot of await withoutRecordedResult(admin, (claimed ?? []) as DueSlot[])) {
     try {
       await notifyAssessmentReminder(slot);
       sent += 1;
@@ -87,7 +88,7 @@ export async function GET(request: Request) {
   if (error2h) {
     console.error("[cron/assessment-reminders] 2h claim query failed", error2h);
   } else {
-    for (const slot of claimed2h ?? []) {
+    for (const slot of await withoutRecordedResult(admin, claimed2h ?? [])) {
       try {
         await notifyAssessmentReminder2h(slot);
         sent2h += 1;
