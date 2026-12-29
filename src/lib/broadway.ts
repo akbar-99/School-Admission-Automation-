@@ -82,7 +82,7 @@ export interface BroadwayClassEntry {
 export interface BroadwayClassesResponse {
   academicYear: { current: string; next: string };
   promoted: Record<string, boolean>;
-  timings: { id: string; label: string; grades: number[] }[];
+  timings: { id: string; label: string; grades: (number | string)[] }[]; // KG as "KG1", "KG2"
   classes: BroadwayClassEntry[];
   notPlaced: { curriculum: string; grade: number; students: number }[];
 }

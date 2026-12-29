@@ -6,52 +6,55 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import {
+  broadwayAccepts,
+  classTimingProblem,
+  formatClassTiming,
+  parseClassTiming,
+  TIMING_DAYS,
+  timingsForGrade,
+  type TimingDays,
+  type TimingOption,
+} from "@/lib/class-timing";
 import { buildBroadwayClassName, isAutomaticBroadwayName, isKgGrade } from "@/lib/section-names";
-
-// Grouped by grade band so the dropdown shows a heading over each school's
-// set of timings, rather than one flat list mixing all of them together.
-const TIMING_GROUPS: { label: string; options: string[] }[] = [
-  {
-    label: "Grade 1 - 3",
-    options: [
-      "Monday - Friday, 9:30 AM - 12:55 PM IST",
-      "Sunday - Thursday, 11:20 AM - 2:45 PM IST",
-    ],
-  },
-  {
-    label: "Grade 4 - 8",
-    options: [
-      "Monday - Friday, 9:30 AM - 1:55 PM IST",
-      "Sunday - Thursday, 9:30 AM - 1:55 PM IST",
-    ],
-  },
-  {
-    label: "KG",
-    options: ["Monday to Friday", "Sunday to Thursday"],
-  },
-];
-const ALL_TIMING_PRESETS = TIMING_GROUPS.flatMap((g) => g.options);
 
 const CUSTOM = "__custom__";
 
-// A <select> of preset timings, grouped by grade band, plus an "Add a time"
-// option that reveals a free-text input — covers the fixed school schedules
-// without locking the admin out of a one-off value.
+// Broadway's timings for the typed grade, plus "Set days and time" (and the
+// pencil, which opens the same fields on the current timing).
 function ClassTimingPicker({
   id,
+  grade,
+  options,
+  live,
   initialValue,
   labelClass,
   heightClass,
 }: {
   id: string;
+  grade: string;
+  options: TimingOption[];
+  live: boolean;
   initialValue: string;
   labelClass?: string;
   heightClass: string;
 }) {
-  const matchesPreset = ALL_TIMING_PRESETS.includes(initialValue);
-  const [selected, setSelected] = useState(matchesPreset ? initialValue : initialValue ? CUSTOM : "");
-  const [customValue, setCustomValue] = useState(matchesPreset ? "" : initialValue);
-  const value = selected === CUSTOM ? customValue : selected;
+  const [picked, setPicked] = useState(initialValue);
+  const [custom, setCustom] = useState<{ days: TimingDays; start: string; end: string } | null>(null);
+  const value = custom
+    ? custom.start && custom.end
+      ? formatClassTiming(custom)
+      : ""
+    : picked;
+  const { suited, others } = timingsForGrade(options, grade);
+  // The saved timing stays selectable even when no list has it.
+  const saved = initialValue && ![...suited, ...others].includes(initialValue) ? initialValue : null;
+  const problem = value ? classTimingProblem(value) : null;
+
+  const openEditor = () => {
+    const t = parseClassTiming(picked);
+    setCustom({ days: t?.days ?? TIMING_DAYS[0], start: t?.start ?? "", end: t?.end ?? "" });
+  };
 
   return (
     <div className={heightClass ? "space-y-1" : "space-y-1.5"}>
@@ -59,31 +62,104 @@ function ClassTimingPicker({
         Class timing
       </Label>
       <input type="hidden" name="class_timing" value={value} />
-      <Select
-        id={id}
-        value={selected}
-        onChange={(e) => setSelected(e.target.value)}
-        className={`${heightClass}w-full min-w-56 text-sm`}
-      >
-        <option value="">No timing set</option>
-        {TIMING_GROUPS.map((group) => (
-          <optgroup key={group.label} label={group.label}>
-            {group.options.map((p) => (
-              <option key={p} value={p}>
-                {p}
+      {custom ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Select
+            id={id}
+            aria-label="Class days"
+            value={custom.days}
+            onChange={(e) => setCustom({ ...custom, days: e.target.value as TimingDays })}
+            className={`${heightClass}w-48 text-sm`}
+          >
+            {TIMING_DAYS.map((d) => (
+              <option key={d} value={d}>
+                {d}
               </option>
             ))}
-          </optgroup>
-        ))}
-        <option value={CUSTOM}>+ Add a time…</option>
-      </Select>
-      {selected === CUSTOM && (
-        <Input
-          value={customValue}
-          onChange={(e) => setCustomValue(e.target.value)}
-          placeholder="Type a custom timing"
-          className={heightClass + "w-full min-w-56"}
-        />
+          </Select>
+          <Input
+            type="time"
+            required
+            aria-label="Class starts at (IST)"
+            value={custom.start}
+            onChange={(e) => setCustom({ ...custom, start: e.target.value })}
+            className={heightClass + "w-32"}
+          />
+          <span className="text-sm text-muted-foreground">to</span>
+          <Input
+            type="time"
+            required
+            aria-label="Class ends at (IST)"
+            value={custom.end}
+            onChange={(e) => setCustom({ ...custom, end: e.target.value })}
+            className={heightClass + "w-32"}
+          />
+          <span className="text-sm text-muted-foreground">IST</span>
+          <button
+            type="button"
+            onClick={() => setCustom(null)}
+            className="px-1 text-xs text-primary underline-offset-2 hover:underline"
+          >
+            Back to list
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1">
+          <Select
+            id={id}
+            value={picked}
+            onChange={(e) => (e.target.value === CUSTOM ? openEditor() : setPicked(e.target.value))}
+            className={`${heightClass}w-full min-w-56 text-sm`}
+          >
+            <option value="">No timing set</option>
+            {saved && <option value={saved}>{saved}</option>}
+            {suited.length > 0 && (
+              <optgroup label={grade.trim() ? `For ${grade.trim()}` : "All grades"}>
+                {suited.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {others.length > 0 && (
+              <optgroup label="Other grades">
+                {others.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <option value={CUSTOM}>+ Set days and time…</option>
+          </Select>
+          <button
+            type="button"
+            onClick={openEditor}
+            title="Change the days or time"
+            aria-label="Change the days or time"
+            className={cn(
+              "flex shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+              heightClass ? "size-9" : "size-11",
+            )}
+          >
+            <Pencil className="size-4" />
+          </button>
+        </div>
+      )}
+      {problem ? (
+        <p className="text-xs text-destructive">{problem}</p>
+      ) : (
+        live &&
+        grade.trim() &&
+        value &&
+        value !== initialValue &&
+        !broadwayAccepts(options, grade, value) && (
+          <p className="max-w-md text-xs text-warning">
+            Broadway has no such timing for {grade.trim()}. Add it in Broadway under Class timings first, or it
+            won&apos;t be set there.
+          </p>
+        )
       )}
     </div>
   );
@@ -97,6 +173,8 @@ export function SectionBroadwayFields({
   initialBroadwayInputName = "",
   initialClassTiming = "",
   initialCurriculum = "",
+  timingOptions,
+  timingsLive,
   variant = "create",
   between,
 }: {
@@ -107,6 +185,9 @@ export function SectionBroadwayFields({
   initialBroadwayInputName?: string;
   initialClassTiming?: string;
   initialCurriculum?: string;
+  timingOptions: TimingOption[];
+  // False when Broadway couldn't be asked and the built-in list is shown.
+  timingsLive: boolean;
   variant?: "create" | "edit";
   // Rendered between Batch and the Broadway class name, so callers can keep
   // the Capacity field in its original on-screen position.
@@ -243,7 +324,12 @@ export function SectionBroadwayFields({
         </div>
       </div>
       <ClassTimingPicker
+        // Starts over once a new timing is saved.
+        key={initialClassTiming}
         id={id("class_timing")}
+        grade={grade}
+        options={timingOptions}
+        live={timingsLive}
         initialValue={initialClassTiming}
         labelClass={labelClass}
         heightClass={heightClass}

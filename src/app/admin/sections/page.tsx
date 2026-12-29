@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { FileDown, FileSpreadsheet, FolderArchive } from "lucide-react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isNextYearAdmission } from "@/lib/broadway";
+import { loadTimingOptions } from "@/lib/class-timing-server";
 import { adjustCapacity, createSection, updateSection, deleteSection, retrySectionBroadwaySync } from "../actions";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -63,32 +64,43 @@ export default async function SectionsPage({
       {ok && <Alert variant="success">{ok}</Alert>}
       {error && <Alert variant="error">{error}</Alert>}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Add a section</CardTitle>
-          <CardDescription>Create a new division for a grade.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-1.5">
-          <form action={createSection} className="flex flex-wrap items-end gap-4">
-            <SectionBroadwayFields
-              variant="create"
-              between={
-                <div className="space-y-1.5">
-                  <Label htmlFor="capacity">Capacity</Label>
-                  <Input id="capacity" name="capacity" type="number" defaultValue={30} className="w-28" />
-                </div>
-              }
-            />
-            <SubmitButton pendingText="Creating…">Add section</SubmitButton>
-          </form>
-          <p className="text-xs text-muted-foreground">{BROADWAY_HINT}</p>
-        </CardContent>
-      </Card>
+      <Suspense fallback={<div className="h-52 animate-pulse rounded-xl border border-border bg-muted/40" />}>
+        <AddSectionCard />
+      </Suspense>
 
       <Suspense fallback={<SectionsListSkeleton />}>
         <SectionsList />
       </Suspense>
     </div>
+  );
+}
+
+async function AddSectionCard() {
+  const timings = await loadTimingOptions();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Add a section</CardTitle>
+        <CardDescription>Create a new division for a grade.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-1.5">
+        <form action={createSection} className="flex flex-wrap items-end gap-4">
+          <SectionBroadwayFields
+            variant="create"
+            timingOptions={timings.options}
+            timingsLive={timings.live}
+            between={
+              <div className="space-y-1.5">
+                <Label htmlFor="capacity">Capacity</Label>
+                <Input id="capacity" name="capacity" type="number" defaultValue={30} className="w-28" />
+              </div>
+            }
+          />
+          <SubmitButton pendingText="Creating…">Add section</SubmitButton>
+        </form>
+        <p className="text-xs text-muted-foreground">{BROADWAY_HINT}</p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -115,9 +127,10 @@ interface BroadwayCountsRow {
 
 async function SectionsList() {
   const admin = createSupabaseAdminClient();
-  const [{ data }, useNextYear] = await Promise.all([
+  const [{ data }, useNextYear, timings] = await Promise.all([
     admin.from("sections").select("*").order("grade", { ascending: true }).order("name", { ascending: true }),
     isNextYearAdmission(),
+    loadTimingOptions(),
   ]);
   const sections = (data ?? []) as Section[];
 
@@ -271,6 +284,8 @@ async function SectionsList() {
                           initialBroadwayInputName={s.broadway_input_name ?? ""}
                           initialClassTiming={s.class_timing ?? ""}
                           initialCurriculum={s.curriculum ?? ""}
+                          timingOptions={timings.options}
+                          timingsLive={timings.live}
                           between={
                             <div className="space-y-1">
                               <Label htmlFor={`cap-${s.id}`} className="text-xs">Capacity</Label>

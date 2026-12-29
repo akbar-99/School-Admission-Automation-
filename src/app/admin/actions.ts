@@ -47,6 +47,8 @@ import {
 } from "@/lib/utils";
 import { needsAssessment } from "@/lib/assessment";
 import { getClassOptions } from "@/lib/classes";
+import { classTimingProblem, preferenceFollows } from "@/lib/class-timing";
+import { carryTimingPreference } from "@/lib/class-timing-server";
 import { getOpenClassChange } from "@/lib/class-change-server";
 import {
   classChangeKind,
@@ -1894,6 +1896,8 @@ export async function updateSection(formData: FormData) {
   });
   if (!parsed.success) sectionsBack(parsed.error.issues[0].message, "error");
   const { section_id, grade, name, batch, broadway_input_name, class_timing, curriculum, capacity } = parsed.data!;
+  const timingProblem = classTimingProblem(class_timing ?? "");
+  if (timingProblem) sectionsBack(timingProblem, "error");
 
   const admin = createSupabaseAdminClient();
   const { data: section } = await admin
@@ -1955,6 +1959,16 @@ export async function updateSection(formData: FormData) {
       capacity,
     },
   });
+  const preferenceProblem =
+    section!.grade === gradeUpper && preferenceFollows(section!.class_timing, class_timing || null)
+      ? await carryTimingPreference({
+          id: section_id,
+          grade: gradeUpper,
+          curriculum: curriculum || null,
+          before: section!.class_timing!,
+          after: class_timing!,
+        })
+      : null;
   await syncSectionToBroadway({
     id: section_id,
     grade: gradeUpper,
@@ -1975,6 +1989,12 @@ export async function updateSection(formData: FormData) {
   revalidatePath("/admin/broadway");
   if (sheetProblem) {
     sectionsBack(`Section updated, but the Google Sheet tab wasn't updated: ${sheetProblem}`, "error");
+  }
+  if (preferenceProblem) {
+    sectionsBack(
+      `Section updated, but families who chose the old timing weren't moved to the new one: ${preferenceProblem}`,
+      "error",
+    );
   }
   sectionsBack("Section updated.");
 }
@@ -2134,6 +2154,8 @@ export async function createSection(formData: FormData) {
   });
   if (!parsed.success) sectionsBack("Invalid section", "error");
   const { grade, name, batch, broadway_input_name, class_timing, curriculum, capacity } = parsed.data!;
+  const timingProblem = classTimingProblem(class_timing ?? "");
+  if (timingProblem) sectionsBack(timingProblem, "error");
 
   const gradeUpper = grade.toUpperCase();
   const nameUpper = name.toUpperCase();
