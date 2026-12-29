@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { FileDown, FileSpreadsheet, FolderArchive } from "lucide-react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { isNextYearAdmission } from "@/lib/broadway";
-import { loadTimingOptions } from "@/lib/class-timing-server";
+import { sameTiming } from "@/lib/class-timing";
+import { loadTimings } from "@/lib/class-timing-server";
 import { adjustCapacity, createSection, updateSection, deleteSection, retrySectionBroadwaySync } from "../actions";
 import { SubmitButton } from "@/components/submit-button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -76,7 +77,7 @@ export default async function SectionsPage({
 }
 
 async function AddSectionCard() {
-  const timings = await loadTimingOptions();
+  const timings = await loadTimings();
   return (
     <Card>
       <CardHeader>
@@ -130,7 +131,7 @@ async function SectionsList() {
   const [{ data }, useNextYear, timings] = await Promise.all([
     admin.from("sections").select("*").order("grade", { ascending: true }).order("name", { ascending: true }),
     isNextYearAdmission(),
-    loadTimingOptions(),
+    loadTimings(),
   ]);
   const sections = (data ?? []) as Section[];
 
@@ -209,6 +210,8 @@ async function SectionsList() {
               const effectiveFilled = Math.max(s.filled, broadwayCount ?? 0);
               const pct = Math.min(100, Math.round((effectiveFilled / s.capacity) * 100));
               const full = effectiveFilled >= s.capacity;
+              const inBroadway = s.broadway_class_id ? timings.byClassId.get(s.broadway_class_id) : undefined;
+              const timingsMatch = Boolean(inBroadway?.timing && sameTiming(inBroadway.timing, s.class_timing ?? ""));
               return (
                 <div key={s.id} className="rounded-md border border-border p-3">
                   <div className="flex items-center justify-between">
@@ -262,6 +265,16 @@ async function SectionsList() {
                         Timing: <span className="font-medium text-foreground">{s.class_timing}</span>
                       </span>
                     )}
+                    {inBroadway && (
+                      <span>
+                        Broadway timing:{" "}
+                        <span className={timingsMatch ? "font-medium text-success" : "font-medium text-warning"}>
+                          {inBroadway.timing ?? "not set"}
+                          {timingsMatch && " ✓"}
+                        </span>
+                        {inBroadway.keepsOwn && !timingsMatch && " (a class running this year: change it in Broadway)"}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
                     <div
@@ -286,6 +299,7 @@ async function SectionsList() {
                           initialCurriculum={s.curriculum ?? ""}
                           timingOptions={timings.options}
                           timingsLive={timings.live}
+                          broadwayTiming={inBroadway?.timing}
                           between={
                             <div className="space-y-1">
                               <Label htmlFor={`cap-${s.id}`} className="text-xs">Capacity</Label>

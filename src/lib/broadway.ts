@@ -75,6 +75,9 @@ export interface BroadwayClassEntry {
   timing: string | null;
   seats: number | null;
   trackerId: string | null;
+  // False for one of this year's running classes, whose timing Broadway keeps
+  // as the school set it whatever is sent from here.
+  nextYearOnly?: boolean;
   thisYear: { students: number; seatsLeft: number | null };
   nextYear: { continuing: number; joining: number; students: number; seatsLeft: number | null };
 }

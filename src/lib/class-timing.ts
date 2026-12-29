@@ -66,24 +66,42 @@ export function broadwayGradeKey(grade: string): number | string | null {
   return /kg/i.test(grade) ? `KG${digits}` : Number(digits);
 }
 
-const sameTiming = (a: string, b: string) => {
+export const sameTiming = (a: string, b: string) => {
   const x = parseClassTiming(a);
   const y = parseClassTiming(b);
   return x && y ? formatClassTiming(x) === formatClassTiming(y) : a.trim() === b.trim();
 };
 
-export function timingsForGrade(options: TimingOption[], grade: string): { suited: string[]; others: string[] } {
+// The timings offered to a grade; all of them until a grade is typed.
+export function timingsForGrade(options: TimingOption[], grade: string): string[] {
   const key = broadwayGradeKey(grade);
-  const suited = new Set<string>();
-  const others = new Set<string>();
-  for (const o of options) (key === null || o.grades.includes(key) ? suited : others).add(o.label);
-  for (const label of suited) others.delete(label);
-  return { suited: [...suited], others: [...others] };
+  return [...new Set(options.filter((o) => key === null || o.grades.includes(key)).map((o) => o.label))];
+}
+
+// The same, split by days and in order of the clock.
+export function timingsByDays(options: TimingOption[], grade: string): { days: TimingDays; timings: string[] }[] {
+  const all = timingsForGrade(options, grade).flatMap((label) => {
+    const t = parseClassTiming(label);
+    return t ? [{ label, days: t.days, order: `${t.start ?? ""}-${t.end ?? ""}` }] : [];
+  });
+  return TIMING_DAYS.map((days) => ({
+    days,
+    timings: all
+      .filter((t) => t.days === days)
+      .sort((a, b) => a.order.localeCompare(b.order))
+      .map((t) => t.label),
+  })).filter((g) => g.timings.length > 0);
+}
+
+// Just the hours, for a list already under its days: "10:00 AM - 11:30 AM".
+export function timingHours(text: string): string {
+  const t = parseClassTiming(text);
+  return t?.start && t.end ? `${to12(t.start)} - ${to12(t.end)}` : "Days only";
 }
 
 // Broadway also takes days alone, when the grade has just one timing on them.
 export function broadwayAccepts(options: TimingOption[], grade: string, timing: string): boolean {
-  const { suited } = timingsForGrade(options, grade);
+  const suited = timingsForGrade(options, grade);
   if (suited.some((label) => sameTiming(label, timing))) return true;
   const t = parseClassTiming(timing);
   return Boolean(t && !t.start && suited.filter((label) => parseClassTiming(label)?.days === t.days).length === 1);
