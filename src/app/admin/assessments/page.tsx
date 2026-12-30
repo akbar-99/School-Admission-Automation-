@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { loadPastAssessments } from "@/lib/past-assessments-server";
 import { selectInChunks } from "@/lib/supabase/in-chunks";
 import { config } from "@/lib/config";
 import { formatInZone, formatInZoneWithDay, toZonedInputValue, zonedTimeToUtcISO } from "@/lib/utils";
@@ -191,6 +192,7 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
     { data: slotData },
     { data: allSlotsData },
     { data: resultsData },
+    pastAssessments,
     { data: unavailableData },
     { data: creationLogData },
   ] = await Promise.all([
@@ -213,6 +215,7 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
       .from("assessment_slots")
       .select("teacher_id, claimed_by_teacher, application_id, starts_at, applications(status)"),
     admin.from("assessment_results").select("teacher_id, outcome"),
+    loadPastAssessments(),
     // Also unfiltered — a "can't attend" report needs to stay visible regardless
     // of whatever teacher filter is currently applied to the table below.
     admin
@@ -383,7 +386,9 @@ async function AssessmentsBody({ teacherFilter, month }: { teacherFilter?: strin
       st.upcoming += 1;
     }
   }
-  for (const r of (resultsData ?? []) as unknown as { teacher_id: string | null; outcome: string }[]) {
+  const currentResults = (resultsData ?? []) as unknown as { teacher_id: string | null; outcome: string }[];
+  // An assessment later replaced by a retest or class change still counts.
+  for (const r of [...currentResults, ...pastAssessments]) {
     if (!r.teacher_id) continue;
     const st = stats(r.teacher_id);
     st.attended += 1;

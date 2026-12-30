@@ -18,6 +18,8 @@ import {
   type CooStatsRow,
 } from "@/lib/marketing-stats";
 import { CURRICULUM_OPTIONS } from "@/lib/config";
+import { withPastAssessments } from "@/lib/past-assessments";
+import { loadPastAssessments } from "@/lib/past-assessments-server";
 import {
   computeTeacherStatsByTeacher,
   EMPTY_TEACHER_STATS,
@@ -298,9 +300,10 @@ async function TeacherDashboardData({ from, to }: { from?: string; to?: string }
   if (from) slotQuery = slotQuery.gte("starts_at", `${from}T00:00:00`);
   if (to) slotQuery = slotQuery.lte("starts_at", `${to}T23:59:59`);
 
-  const [{ data: teacherData }, { data: slotData }] = await Promise.all([
+  const [{ data: teacherData }, { data: slotData }, past] = await Promise.all([
     admin.from("users").select("id, full_name, email").eq("role", "teacher").order("full_name", { ascending: true }),
     slotQuery,
+    loadPastAssessments(),
   ]);
 
   const teachers = teacherData ?? [];
@@ -315,7 +318,8 @@ async function TeacherDashboardData({ from, to }: { from?: string; to?: string }
     admin.from("assessment_results").select("application_id, teacher_id, outcome").in("application_id", chunk),
   )) as unknown as TeacherResultRow[];
 
-  const statsByTeacher = computeTeacherStatsByTeacher(slots, results);
+  const conducted = withPastAssessments(slots, results, past, { from, to });
+  const statsByTeacher = computeTeacherStatsByTeacher(conducted.slots, conducted.results);
 
   const totals = teachers.reduce(
     (acc, t) => {

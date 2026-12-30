@@ -15,6 +15,7 @@ export interface TeacherHistoryRow {
   remarks: string | null;
   subjects: SubjectResult[] | null;
   created_at: string;
+  replaced?: boolean; // the child was assessed again after this
   assessment_slots: { starts_at: string } | null;
   applications: {
     grade_applying: string | null;
@@ -51,15 +52,24 @@ export async function loadTeacherHistory(
   // The authoritative record of every assessment this teacher has conducted
   // — not inferred from the applicant's current downstream status, which can
   // move for reasons unrelated to the assessment result.
-  const { data } = await createSupabaseAdminClient()
-    .from("assessment_results")
-    .select(
-      "id, outcome, remarks, subjects, created_at, assessment_slots(starts_at), applications(grade_applying, lead_student_name, students(full_name, dob), parents(full_name, phone, email))",
-    )
-    .eq("teacher_id", teacherId)
-    .order("created_at", { ascending: false });
-  const results = ((data ?? []) as unknown as TeacherHistoryRow[]).filter((r) =>
-    inPeriod(ymdInZone(new Date(assessedAt(r)), timeZone), range),
-  );
+  // Assessments later replaced by a retest or class change are in
+  // past_assessments (0091); the teacher still conducted them.
+  const admin = createSupabaseAdminClient();
+  const columns =
+    "id, outcome, remarks, subjects, created_at, assessment_slots(starts_at), applications(grade_applying, lead_student_name, students(full_name, dob), parents(full_name, phone, email))";
+  const [current, past] = await Promise.all([
+    admin.from("assessment_results").select(columns).eq("teacher_id", teacherId),
+    admin.from("past_assessments").select(`grade, ${columns}`).eq("teacher_id", teacherId),
+  ]);
+  if (past.error) console.error("[teacher-history] past assessments couldn't be read:", past.error.message);
+  const pastRows = ((past.data ?? []) as unknown as (TeacherHistoryRow & { grade: string | null })[]).map((r) => ({
+    ...r,
+    replaced: true,
+    // The class it was for: a class change moves the applicant to another.
+    applications: r.applications && { ...r.applications, grade_applying: r.grade ?? r.applications.grade_applying },
+  }));
+  const results = [...((current.data ?? []) as unknown as TeacherHistoryRow[]), ...pastRows]
+    .filter((r) => inPeriod(ymdInZone(new Date(assessedAt(r)), timeZone), range))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
   return { period, range, today, results };
 }

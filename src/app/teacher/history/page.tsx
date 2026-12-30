@@ -225,7 +225,10 @@ async function HistoryBody({ searchParams }: { searchParams: HistorySearchParams
                       )}
                     </div>
                   </div>
-                  <Badge tone={outcomeTone(r.outcome)}>{outcomeLabel(r.outcome)}</Badge>
+                  <div className="flex flex-wrap gap-2">
+                    {r.replaced && <Badge tone="neutral">Earlier assessment</Badge>}
+                    <Badge tone={outcomeTone(r.outcome)}>{outcomeLabel(r.outcome)}</Badge>
+                  </div>
                 </div>
 
                 {r.subjects && r.subjects.length > 0 && (

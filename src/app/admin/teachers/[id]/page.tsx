@@ -15,6 +15,8 @@ import {
   type TeacherResultRow,
   type TeacherSlotRow,
 } from "@/lib/teacher-stats";
+import { withPastAssessments } from "@/lib/past-assessments";
+import { loadPastAssessments } from "@/lib/past-assessments-server";
 import { outcomeLabel } from "@/lib/types";
 
 const STAT_CARDS: { key: keyof typeof EMPTY_TEACHER_STATS; label: string }[] = [
@@ -54,14 +56,15 @@ export default async function TeacherDetailPage({
     .limit(200);
   if (from) slotQuery = slotQuery.gte("starts_at", `${from}T00:00:00`);
   if (to) slotQuery = slotQuery.lte("starts_at", `${to}T23:59:59`);
-  const { data: slotData } = await slotQuery;
-  const slots = (slotData ?? []) as unknown as TeacherSlotRow[];
+  const [{ data: slotData }, past] = await Promise.all([slotQuery, loadPastAssessments(id)]);
+  const currentSlots = (slotData ?? []) as unknown as TeacherSlotRow[];
 
-  const applicationIds = slots.map((s) => s.application_id).filter((v): v is string => Boolean(v));
+  const applicationIds = currentSlots.map((s) => s.application_id).filter((v): v is string => Boolean(v));
   // In chunks: up to 200 booked slots is more ids than fit in one request URL.
-  const results = (await selectInChunks(applicationIds, (chunk) =>
+  const currentResults = (await selectInChunks(applicationIds, (chunk) =>
     admin.from("assessment_results").select("application_id, teacher_id, outcome").in("application_id", chunk),
   )) as unknown as TeacherResultRow[];
+  const { slots, results } = withPastAssessments(currentSlots, currentResults, past, { from, to });
   const resultByApplication = new Map(results.map((r) => [r.application_id, r]));
 
   const stats = computeTeacherStatsByTeacher(slots, results).get(id)?.stats ?? EMPTY_TEACHER_STATS;
